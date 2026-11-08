@@ -16,6 +16,35 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `43a7bcd` — Blast Radius: Mortar, Spike and Scatter, an evolving wind and rock outcrops
+
+- Phase 5b. Rules 3 gives each player three unlimited weapons, told
+  apart by speed, flight time, wind response and impact, never by
+  exemptions from gravity. Mortar: slow, high, drifts most, big soil
+  crater (2,070 cells, 36 deep). Spike: fast and flat, 0.6x drift, bores
+  in before bursting (measured on the ground as it was; the tunnel is cut
+  afterwards), so it digs deepest in rock (16) and armour (11), passes
+  thin walls and is the one answer to a reinforced bunker; a near miss
+  deals nothing. Scatter: splits at the top of its arc into five
+  fragments fanned across its path (a fixed rule, no targeting); a hit
+  before the apex bursts as one fragment; every fragment and fall
+  resolves before the turn ends.
+- 3-4 hits destroy an open tank with any weapon; no basic shot can deal
+  more than 60. Harness tournaments over six maps: precise players
+  (+/-1) pick Mortar 18, Spike 10, Scatter 10 and finish in 5-8 turns
+  (flagged for the economy work); at +/-5 it's 50/27/32 over 13-22 turns.
+- Wind walks 0-2 points a turn from a light start, leaning back to calm,
+  from the seed. At 600 cells and wind 10 a 45-degree shot drifts 115
+  (Mortar), 61 (Spike), 111 (Scatter's middle fragment).
+- Rock resistance values are unchanged; mirrored outcrop pairs near the
+  surface (own random stream, clear of spawns, shape unchanged) put rock
+  within 10 cells of the surface in 9-29% of columns, from 0-1% on the
+  gentler presets.
+- Cost at 6x CPU: a whole Scatter shot 7.3 ms of simulation, worst step
+  3.4 ms, 60 fps in the real game throughout; 12-shot restore 165 ms.
+  Weapon button (W, 1-3) fits every layout down to 320px; on narrow
+  cells the icon stacks above the name.
+
 ## `76ca33b` — Blast Radius: terrain materials, blast resistance, cover and versioned rules
 
 - Phase 5a of the tactical redesign. Each terrain cell is now a material:
