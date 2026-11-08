@@ -6,6 +6,7 @@ import {
   applyEdit,
   chooseWeapon,
   clampAim,
+  describeMining,
   describeShot,
   finishEdit,
   finishTurn,
@@ -147,9 +148,12 @@ export function useBlastRadius() {
         bump();
         return;
       }
-      finishTurn(match, live.sim);
+      const mining = finishTurn(match, live.sim);
       writeJSON(MATCH_KEY, saveOf(match));
-      setMessage(describeShot(live.sim, live.shooter) || "Missed.");
+      // A shot that hit nobody but collected gems didn't miss.
+      const shot = describeShot(live.sim, live.shooter);
+      const mined = describeMining(mining, live.shooter);
+      setMessage([shot === "Missed." && mined ? "" : shot || (mined ? "" : "Missed."), mined].filter(Boolean).join(" "));
       setPhase("pause");
       bump();
     };

@@ -1,3 +1,4 @@
+import { addGems, settleGems, type Gem, type Mining } from "./gems";
 import { deriveSeed, makeRng } from "./rng";
 import { DAMAGE_CAUSES, MAX_WIND, runShot, startSettle, startShot, type Aim, type ShotSim } from "./shot";
 import { CLASSIC_RULES, CURRENT_RULES, isRulesId, rulesFor, weaponIn, type Rules, type RulesId } from "./rules";
@@ -56,6 +57,9 @@ export interface LastShot {
   wind?: number;
   bursts?: { x: number; y: number }[];
   split?: { x: number; y: number };
+  /** Rules with gems (4+): the value of the gems the shot collected, and how many it uncovered. */
+  mined?: number;
+  found?: number;
 }
 
 export interface Match {
@@ -77,6 +81,10 @@ export interface Match {
   weapons: [string, string];
   /** Each player's last shot, for feedback on their next turn. */
   lastShots: [LastShot | null, LastShot | null];
+  /** The gems in the ground (empty under rules without them; see gems.ts). */
+  gems: Gem[];
+  /** The value of the gems each player has collected. */
+  purse: [number, number];
   winner: Winner;
   log: LogEntry[];
 }
@@ -123,6 +131,7 @@ export function windWalk(seed: number, turnNumber: number): number {
 
 export function newMatch(seed: number, choice: PresetChoice = "random", rules: Rules = CURRENT_RULES): Match {
   const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock, outcrops: rules.outcrops });
+  const gems = rules.gems ? addGems(b) : [];
   return {
     rules,
     seed,
@@ -136,6 +145,8 @@ export function newMatch(seed: number, choice: PresetChoice = "random", rules: R
     aims: [{ ...DEFAULT_AIMS[0] }, { ...DEFAULT_AIMS[1] }],
     weapons: [rules.arsenal[0].id, rules.arsenal[0].id],
     lastShots: [null, null],
+    gems,
+    purse: [0, 0],
     winner: null,
     log: [],
   };
@@ -193,9 +204,27 @@ export function lastShotOf(sim: ShotSim, aim: Aim, detail = false): LastShot {
   return out;
 }
 
-/** After a shot has finished: note what it did, then decide the match, or pass the turn and change the wind. */
-export function finishTurn(match: Match, sim: ShotSim): void {
-  match.lastShots[match.turn] = lastShotOf(sim, match.aims[match.turn], match.rules.arsenal.length > 1);
+/**
+ * After a shot has finished: collect and reveal gems (rules 4+), note what
+ * it did, then decide the match, or pass the turn and change the wind.
+ * Returns what the shot did to the gems, or null under rules without them.
+ */
+export function finishTurn(match: Match, sim: ShotSim): Mining | null {
+  const last = lastShotOf(sim, match.aims[match.turn], match.rules.arsenal.length > 1);
+  let mining: Mining | null = null;
+  if (match.rules.gems) {
+    mining = settleGems(match.gems, match.terrain, match.turn);
+    match.purse[match.turn] += mining.value;
+    last.mined = mining.value;
+    last.found = mining.revealed.length;
+  }
+  match.lastShots[match.turn] = last;
+  decideOrPass(match);
+  return mining;
+}
+
+/** Decides the match, or passes the turn and changes the wind. */
+function decideOrPass(match: Match): void {
   match.winner = winnerOf(match.tanks);
   if (match.winner !== null) return;
   match.turn = match.turn === 0 ? 1 : 0;
@@ -217,12 +246,24 @@ export function applyEdit(match: Match, edit: TerrainEdit): ShotSim | null {
   return sim;
 }
 
-/** After an edit has settled: an edit can drop a tank to its death, but never passes the turn. */
+/** After an edit has settled: an edit can drop a tank to its death, but never passes the turn. Gems it destroys are lost to both players. */
 export function finishEdit(match: Match): void {
+  if (match.rules.gems) settleGems(match.gems, match.terrain, "lost");
   match.winner = winnerOf(match.tanks);
 }
 
 /* ---------- Telling the players what happened ---------- */
+
+const gemWord = (n: number) => (n === 1 ? "gem" : "gems");
+
+/** What a shot did to the gems, in a sentence (empty if nothing). */
+export function describeMining(m: Mining | null, shooter: PlayerId): string {
+  if (!m) return "";
+  const out: string[] = [];
+  if (m.value > 0) out.push(`${NAMES[shooter]} collects ${m.value} ${gemWord(m.value)}.`);
+  if (m.revealed.length > 0) out.push(m.revealed.length === 1 ? "A gem is uncovered." : `${m.revealed.length} gems are uncovered.`);
+  return out.join(" ");
+}
 
 function list(parts: string[]): string {
   return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;

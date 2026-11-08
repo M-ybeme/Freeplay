@@ -1,11 +1,12 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { dragAim, guideLength, roundAim, type DragAim } from "./aiming";
 import { approach, fitCamera, followCamera, prefersFollow, toScreen, toWorld, visibleSpan, type Camera, type Viewport } from "./camera";
+import type { Gem } from "./gems";
 import type { LastShot } from "./logic";
-import { MATERIAL_COLOURS, hexToRgb, paintTerrain, type TerrainPalette } from "./paint";
+import { GEM_COLOURS, MATERIAL_COLOURS, hexToRgb, paintTerrain, type TerrainPalette } from "./paint";
 import type { Aim, ShotSim } from "./shot";
 import { DOME_R, HULL_H, TANK_H, TANK_W, muzzle, turretPivot, type PlayerId, type Tank } from "./tanks";
-import type { Rect, Terrain } from "./terrain";
+import { AIR, type Rect, type Terrain } from "./terrain";
 
 /*
  * Draws the battlefield on one canvas: a cached sky, the terrain image
@@ -23,6 +24,10 @@ import type { Rect, Terrain } from "./terrain";
  *
  * Feedback on the current player's last shot: a faint copy of the guide
  * they used and a marker where it came down. No trajectory is drawn.
+ *
+ * Gems (rules 4+) are drawn only once revealed: a hidden gem is never
+ * drawn, on the field or the minimap, and the terrain image knows nothing
+ * of gems. A gem whose cell a blast removes pops (+value) as it goes.
  */
 
 export type Tool = "small" | "medium" | "large" | "tunnel" | "dirt" | "rock" | "steel";
@@ -35,6 +40,8 @@ export type ToolAction =
 export interface FieldWorld {
   terrain: Terrain;
   tanks: Tank[];
+  /** Gems in the ground; only revealed ones are drawn. */
+  gems?: readonly Gem[];
 }
 
 interface Props {
@@ -96,6 +103,49 @@ interface Floater {
   text: string;
   start: number;
   cause: string;
+}
+
+/**
+ * Gems collected mid-shot, rising from where they were. Gems taken together (one blast, close by) share a
+ * single "+total" label, so a rich pocket reads as one number rather than a pile of overlapping ones.
+ */
+interface GemPop {
+  gems: { x: number; y: number; value: number }[];
+  total: number;
+  start: number;
+}
+
+/** How close (cells) and how soon (ms) collected gems must be to share one label. */
+const POP_JOIN = { cells: 48, ms: 160 };
+
+/** A gem: a faceted diamond, bigger for more value (value is told by size and the number of facets, not colour). */
+function drawGem(ctx: CanvasRenderingContext2D, x: number, y: number, value: number, s: number): void {
+  const r = Math.max(4, 2.1 * s) * (0.72 + 0.28 * value);
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r * 0.72, y);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r * 0.72, y);
+  ctx.closePath();
+  ctx.fillStyle = GEM_COLOURS.fill;
+  ctx.shadowColor = GEM_COLOURS.glow;
+  ctx.shadowBlur = 6;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = GEM_COLOURS.edge;
+  ctx.stroke();
+  // Facets: one line per point of value above the first.
+  ctx.beginPath();
+  if (value >= 2) {
+    ctx.moveTo(x - r * 0.72, y);
+    ctx.lineTo(x + r * 0.72, y);
+  }
+  if (value >= 3) {
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x, y + r);
+  }
+  ctx.stroke();
 }
 
 function readTokens(el: Element): Tokens {
@@ -317,6 +367,9 @@ export function Battlefield(props: Props) {
   const trail = useRef<Map<object, { x: number; y: number }[]>>(new Map());
   const flashes = useRef<Flash[]>([]);
   const floaters = useRef<Floater[]>([]);
+  const gemPops = useRef<GemPop[]>([]);
+  /** Gems already popped, for the gem list they belong to. */
+  const popped = useRef<{ gems: readonly Gem[] | undefined; sim: ShotSim | null; ids: Set<number> }>({ gems: undefined, sim: null, ids: new Set() });
 
   useEffect(() => {
     propsRef.current = props;
@@ -376,6 +429,24 @@ export function Battlefield(props: Props) {
           if (e.kind === "damage") floaters.current.push({ id: e.id, text: `−${e.amount}`, start: now, cause: e.cause });
         }
         seen.current.count = sim.events.length;
+        // A gem whose cell has just been blown away pops: it's being collected. Gems already gone when this shot
+        // began never pop; ones taken by this shot still do, even if the match recorded them (the shot can end in
+        // the very frame its blast lands) before this frame was drawn.
+        const gems = p.world.gems;
+        if (popped.current.gems !== gems || popped.current.sim !== sim) {
+          popped.current = { gems, sim, ids: new Set((gems ?? []).filter((g) => g.taken !== null).map((g) => g.id)) };
+        }
+        for (const gem of gems ?? []) {
+          if (gem.taken === "lost" || popped.current.ids.has(gem.id) || p.world.terrain.cells[gem.y * W + gem.x] !== AIR) continue;
+          popped.current.ids.add(gem.id);
+          const near = gemPops.current.find((f) => now - f.start < POP_JOIN.ms && f.gems.some((o) => Math.hypot(o.x - gem.x, o.y - gem.y) < POP_JOIN.cells));
+          if (near) {
+            near.gems.push({ x: gem.x, y: gem.y, value: gem.value });
+            near.total += gem.value;
+          } else {
+            gemPops.current.push({ gems: [{ x: gem.x, y: gem.y, value: gem.value }], total: gem.value, start: now });
+          }
+        }
         if (sim.shells.length > 0) {
           let sum = 0;
           for (const sh of sim.shells) {
@@ -391,7 +462,8 @@ export function Battlefield(props: Props) {
       }
       flashes.current = flashes.current.filter((f) => now - f.start < FLASH_MS);
       floaters.current = floaters.current.filter((f) => now - f.start < FLOAT_MS);
-      const effects = flashes.current.length > 0 || floaters.current.length > 0;
+      gemPops.current = gemPops.current.filter((f) => now - f.start < FLOAT_MS);
+      const effects = flashes.current.length > 0 || floaters.current.length > 0 || gemPops.current.length > 0;
 
       const wantsFollow = prefersFollow(vp, W, H);
       if (wantsFollow !== follow.current) {
@@ -443,6 +515,14 @@ export function Battlefield(props: Props) {
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const [x0, x1] = visibleSpan(next, vp);
+
+      // Revealed gems still in the ground.
+      for (const gem of p.world.gems ?? []) {
+        if (!gem.revealed || gem.taken !== null || gem.x < x0 - 8 || gem.x > x1 + 8) continue;
+        if (p.world.terrain.cells[gem.y * W + gem.x] === AIR) continue; // going now
+        const gp = toScreen(next, gem.x + 0.5, gem.y + 0.5);
+        drawGem(ctx, gp.x, gp.y, gem.value, s);
+      }
 
       // The current player's last shot: where it came down, and (faintly) the guide they used.
       const aiming = p.active !== null && p.tool === null ? p.active : null;
@@ -531,6 +611,36 @@ export function Battlefield(props: Props) {
         ctx.fill();
       }
 
+      // Collected gems rise from where each was; each group gets one "+total" just above its highest gem.
+      for (const f of gemPops.current) {
+        const k = (now - f.start) / FLOAT_MS;
+        const rise = p.reducedMotion ? 0 : 26 * k;
+        ctx.globalAlpha = Math.min(1, 2.2 * (1 - k));
+        let right = -Infinity;
+        let top = Infinity;
+        let mid = 0;
+        for (const gem of f.gems) {
+          const gp = toScreen(next, gem.x + 0.5, gem.y + 0.5);
+          drawGem(ctx, gp.x, gp.y - 10 - rise, gem.value, Math.max(1, s));
+          right = Math.max(right, gp.x);
+          top = Math.min(top, gp.y);
+          mid += gp.x / f.gems.length;
+        }
+        const label = `+${f.total}`;
+        const single = f.gems.length === 1;
+        ctx.font = "800 13px Orbitron, 'Segoe UI', sans-serif";
+        ctx.textAlign = single ? "left" : "center";
+        ctx.textBaseline = "middle";
+        const lx = single ? right + 8 : mid;
+        const ly = single ? top - 10 - rise : top - 28 - rise;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(8, 6, 18, 0.9)";
+        ctx.strokeText(label, lx, ly);
+        ctx.fillStyle = GEM_COLOURS.fill;
+        ctx.fillText(label, lx, ly);
+      }
+      ctx.globalAlpha = 1;
+
       // Damage numbers rise from the tank that took them.
       const stack = [0, 0];
       for (const f of floaters.current) {
@@ -592,6 +702,13 @@ export function Battlefield(props: Props) {
       g.lineWidth = 1.5 * dpr;
       g.strokeRect((Math.max(0, a) / W) * mw + dpr, dpr, ((Math.min(W, b) - Math.max(0, a)) / W) * mw - 2 * dpr, mh - 2 * dpr);
       const p = propsRef.current;
+      // Revealed gems only, like the field.
+      g.fillStyle = GEM_COLOURS.fill;
+      for (const gem of p.world.gems ?? []) {
+        if (!gem.revealed || gem.taken !== null) continue;
+        const k = (1 + 0.5 * gem.value) * dpr;
+        g.fillRect((gem.x / W) * mw - k / 2, (gem.y / H) * mh - k / 2, k, k);
+      }
       for (const tank of p.world.tanks) {
         g.fillStyle = t.players[tank.id];
         g.beginPath();

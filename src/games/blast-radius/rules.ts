@@ -10,7 +10,7 @@ import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
  * every id and fails if history moves.
  */
 
-export type RulesId = 1 | 2 | 3;
+export type RulesId = 1 | 2 | 3 | 4;
 
 /** Per-material numbers, indexed by material id (AIR, SOIL, ROCK, REINFORCED; see terrain.ts). */
 export interface BlastRules {
@@ -43,10 +43,12 @@ export interface Rules {
   wind: "random" | "walk";
   /** The weapons a player can choose from; the first is the default. */
   arsenal: readonly Weapon[];
+  /** Gem deposits in the ground, found and collected by blasting (see gems.ts). */
+  gems: boolean;
 }
 
 /** Phases 3-4: one material, round craters, no cover. Version 1 saves. */
-export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]) });
+export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false });
 
 /** Phase 5a: soil, rock and reinforced ground; blast resistance and cover. */
 export const RULES_2: Rules = Object.freeze({
@@ -60,6 +62,7 @@ export const RULES_2: Rules = Object.freeze({
   outcrops: false,
   wind: "random",
   arsenal: Object.freeze([STANDARD_SHELL]),
+  gems: false,
 });
 
 /** Phase 5b: rules 2's ground plus outcrops near the surface, three basic weapons (Mortar, Spike, Scatter) and a gradually changing wind. */
@@ -70,15 +73,19 @@ export const RULES_3: Rules = Object.freeze({
   outcrops: true,
   wind: "walk",
   arsenal: BASIC_WEAPONS,
+  gems: false,
 });
 
-/** What new matches are played with. */
-export const CURRENT_RULES = RULES_3;
+/** Phase 5c: rules 3 plus gem deposits, found and collected by blasting. */
+export const RULES_4: Rules = Object.freeze({ ...RULES_3, id: 4, gems: true });
 
-const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3 };
+/** What new matches are played with. */
+export const CURRENT_RULES = RULES_4;
+
+const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4 };
 
 export function isRulesId(v: unknown): v is RulesId {
-  return v === 1 || v === 2 || v === 3;
+  return v === 1 || v === 2 || v === 3 || v === 4;
 }
 
 /** The weapon with this id in a set of rules, or undefined. */

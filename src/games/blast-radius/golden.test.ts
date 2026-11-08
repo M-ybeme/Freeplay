@@ -24,7 +24,10 @@ function fnv(bytes: Uint8Array | string): string {
 }
 
 function fingerprint(m: Match) {
+  // Gems (rules 4+) are only fingerprinted where there are any, so older fixtures keep their exact shape.
+  const gems = m.gems.length ? { gems: fnv(JSON.stringify({ gems: m.gems, purse: m.purse })), purse: m.purse } : {};
   return {
+    ...gems,
     cells: fnv(m.terrain.cells),
     state: fnv(JSON.stringify({ tanks: m.tanks, turn: m.turn, turnNumber: m.turnNumber, wind: m.wind, aims: m.aims, lastShots: m.lastShots, winner: m.winner })),
     health: m.tanks.map((t) => t.health),
@@ -270,6 +273,67 @@ describe("golden replays: rules 3 (version 2 saves)", () => {
         ],
         "state": "70d1e3c6",
         "turnNumber": 12,
+      }
+    `);
+  });
+});
+
+/** Saves written by rules 4 (Phase 5c: gem deposits). */
+const RULES_4_SAVES: Record<string, string> = {
+  "flats, mining and fighting": JSON.stringify({
+    version: 2,
+    rules: 4,
+    seed: 3,
+    choice: "flats",
+    log: armed([["scatter", 60, 50], ["mortar", 120, 52], ["spike", 75, 40], ["mortar", 130, 60], ["scatter", 45, 66], ["spike", 150, 55], ["mortar", 50, 70], ["scatter", 128, 70]]),
+  }),
+  "mountains, with an edit": JSON.stringify({
+    version: 2,
+    rules: 4,
+    seed: 1234,
+    choice: "mountains",
+    log: [
+      ...armed([["mortar", 55, 70], ["spike", 125, 70]]),
+      { kind: "edit", edit: { kind: "crater", x: 600, y: 470, r: 25 } },
+      ...armed([["scatter", 50, 75], ["mortar", 130, 75], ["spike", 60, 80], ["scatter", 120, 80]]),
+    ],
+  }),
+};
+
+describe("golden replays: rules 4 (version 2 saves)", () => {
+  it("flats, mining and fighting", () => {
+    expect(replay(RULES_4_SAVES["flats, mining and fighting"])).toMatchInlineSnapshot(`
+      {
+        "cells": "c09b566b",
+        "gems": "22d50a78",
+        "health": [
+          100,
+          78,
+        ],
+        "purse": [
+          5,
+          14,
+        ],
+        "state": "98a5a066",
+        "turnNumber": 8,
+      }
+    `);
+  });
+  it("mountains, with an edit", () => {
+    expect(replay(RULES_4_SAVES["mountains, with an edit"])).toMatchInlineSnapshot(`
+      {
+        "cells": "1022eea2",
+        "gems": "b639a378",
+        "health": [
+          89,
+          100,
+        ],
+        "purse": [
+          2,
+          2,
+        ],
+        "state": "e7de1845",
+        "turnNumber": 6,
       }
     `);
   });

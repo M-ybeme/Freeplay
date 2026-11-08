@@ -106,6 +106,15 @@ function WeaponIcon({ id }: { id: string }) {
   );
 }
 
+/** A gem, as drawn on the field. */
+function GemIcon() {
+  return (
+    <svg viewBox="0 0 12 16" width="9" height="12" aria-hidden="true" focusable="false" className="br-player__gem">
+      <path d="M6 1 11 8 6 15 1 8Z" />
+    </svg>
+  );
+}
+
 /** Four corners: "show the whole field". */
 function WholeFieldIcon() {
   return (
@@ -198,6 +207,12 @@ export function BlastRadius() {
                     {t.health}
                   </span>
                 </span>
+                {m.rules.gems && (
+                  <span className="br-player__gems" aria-label={`${m.purse[t.id]} ${m.purse[t.id] === 1 ? "gem" : "gems"}`}>
+                    <GemIcon />
+                    <span aria-hidden="true">{m.purse[t.id]}</span>
+                  </span>
+                )}
               </div>
             );
           })}

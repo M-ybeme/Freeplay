@@ -39,6 +39,13 @@ export const MATERIAL_COLOURS = {
   seam: [62, 70, 92] as RGB,
 };
 
+/** Gems: pale gold with a dark edge, readable on soil, rock, steel and sky alike. */
+export const GEM_COLOURS = {
+  fill: "#ffe98a",
+  edge: "#2a1238",
+  glow: "rgba(255, 210, 90, 0.9)",
+};
+
 /** A fixed pseudo-random value in [0, 1) for a grid position: texture that never shimmers. */
 function hash2(x: number, y: number): number {
   let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
