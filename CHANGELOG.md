@@ -16,6 +16,41 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `a3f4557` — Blast Radius: gem deposits, discovery and extraction
+
+- Phase 5c. Rules 4 (now current) places finite gem deposits from the
+  seed, on their own random stream: per side two shard fields (5 x 1, two
+  showing from the start), a buried pocket (5 x 2) and a vein (4 x 3) in
+  a near-vertical rock spine reaching the surface, plus a contested
+  geode in the middle (4 x 3, top gem showing). 76 value on every map;
+  the right side mirrors the left, so value and what shows at the start
+  are equal on every preset. Gems only ever turn soil into rock; the
+  ground's shape and the spawns are unchanged.
+- Discovery is separate from extraction: a gem shows once open air comes
+  within 5 cells, to both players, and stays shown. Whoever's blast
+  removes its cell collects it, once (Scatter fragments can't pay
+  twice); rebuilding ground never brings a gem back; dev-tool edits
+  destroy gems for nobody. Hidden gems are never drawn, on the field or
+  the minimap (pixel-checked), and no UI text mentions them.
+- Mining comes from the weapons' geometry, no bonuses. Yields (best
+  first shot / with +/-2 aim error / after 3 shots): Mortar leads pockets
+  (8.4/5.7/10.4) and the geode (8.0/4.4/12.7) and is the most forgiving;
+  Spike empties veins fastest (11.8 of 12 in 3 shots); Scatter leads
+  shard fields (3.9/2.5/6.3). Best single shot about 12. Attacking
+  collects 0.1-0.5 gems a turn by accident; a mining shot at visible
+  gems is worth 3.0-7.5 expected. Flagged for the economy: Mortar is the
+  default miner on ~70% of turns, rock spines hint at veins, and precise
+  matches still last 5-8 turns.
+- Accounting: purses per player; generated = collected + lost +
+  remaining after every shot (tested over random matches); saves replay
+  to the same gems and purses; golden fixtures for rules 1-3 unchanged,
+  two new rules 4 fixtures. Placement keeps pockets and veins apart and
+  anchors on whole cells (tests pin the two maps that once broke this).
+- HUD gem counts per player, a mining line in the shot result, and a
+  "+total" pop per cluster of collected gems. Rules 1-3 show no gem UI.
+  Cost at CPU /6: +3-5 ms per new match, +15 ms per 12-shot restore,
+  0.2 ms per shot; frame times unchanged.
+
 ## `43a7bcd` — Blast Radius: Mortar, Spike and Scatter, an evolving wind and rock outcrops
 
 - Phase 5b. Rules 3 gives each player three unlimited weapons, told
