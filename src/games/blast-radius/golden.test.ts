@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import { isSavedMatch, restore, type Match } from "./logic";
+
+/*
+ * Golden replays. Each fixture is a save as a past version of the game
+ * wrote it; replaying it must land on exactly the same ground, tanks,
+ * health, wind and turn as it did when the fingerprint was recorded.
+ *
+ * A failure here means a change to the rules altered history: an old
+ * match would resume somewhere it never was. Don't update a fingerprint
+ * to make it pass; put the change behind a new rules version instead
+ * (see rules.ts).
+ */
+
+/** FNV-1a, 32-bit, over bytes. */
+function fnv(bytes: Uint8Array | string): string {
+  let h = 0x811c9dc5;
+  const n = bytes.length;
+  for (let i = 0; i < n; i++) {
+    h ^= typeof bytes === "string" ? bytes.charCodeAt(i) : bytes[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+function fingerprint(m: Match) {
+  return {
+    cells: fnv(m.terrain.cells),
+    state: fnv(JSON.stringify({ tanks: m.tanks, turn: m.turn, turnNumber: m.turnNumber, wind: m.wind, aims: m.aims, lastShots: m.lastShots, winner: m.winner })),
+    health: m.tanks.map((t) => t.health),
+    turnNumber: m.turnNumber,
+  };
+}
+
+function replay(json: string) {
+  const saved: unknown = JSON.parse(json);
+  expect(isSavedMatch(saved)).toBe(true);
+  return fingerprint(restore(saved as Parameters<typeof restore>[0]));
+}
+
+const shots = (list: [number, number][]) => list.map(([angle, power]) => ({ kind: "shot", angle, power }));
+
+/** Saves written by the classic rules (Phases 3 and 4: version 1). */
+const CLASSIC_SAVES: Record<string, string> = {
+  "phase 3, rolling": '{"version":1,"seed":31,"choice":"rolling","log":[{"kind":"shot","angle":50,"power":70},{"kind":"shot","angle":128,"power":66},{"kind":"shot","angle":48,"power":72}]}',
+  "valley, with edits": JSON.stringify({
+    version: 1,
+    seed: 32,
+    choice: "valley",
+    log: [
+      ...shots([[45, 55], [135, 55], [52, 74]]),
+      { kind: "edit", edit: { kind: "crater", x: 300, y: 420, r: 40 } },
+      { kind: "edit", edit: { kind: "tunnel", x0: 500, y0: 400, x1: 700, y1: 460, r: 8 } },
+      { kind: "edit", edit: { kind: "dirt", x: 620, y: 300, r: 25 } },
+      ...shots([[128, 70], [60, 80], [118, 62]]),
+    ],
+  }),
+  "cliffs, long": JSON.stringify({ version: 1, seed: 7, choice: "cliffs", log: shots([[40, 60], [140, 62], [55, 75], [125, 77], [35, 90], [150, 40], [70, 66], [110, 81], [45, 100], [135, 15]]) }),
+  "mountains": JSON.stringify({ version: 1, seed: 1234, choice: "mountains", log: shots([[60, 85], [120, 85], [65, 90], [115, 88], [58, 83], [122, 86]]) }),
+  "badlands": JSON.stringify({ version: 1, seed: 99, choice: "badlands", log: shots([[30, 70], [150, 70], [45, 64], [135, 64]]) }),
+  "flats, random preset": JSON.stringify({ version: 1, seed: 4242, choice: "random", log: shots([[45, 66], [135, 66], [47, 66], [133, 66], [49, 66]]) }),
+};
+
+describe("golden replays: classic rules (version 1 saves)", () => {
+  it("phase 3, rolling", () => {
+    expect(replay(CLASSIC_SAVES["phase 3, rolling"])).toMatchInlineSnapshot(`
+      {
+        "cells": "07165233",
+        "health": [
+          100,
+          96,
+        ],
+        "state": "9faec306",
+        "turnNumber": 3,
+      }
+    `);
+  });
+  it("valley, with edits", () => {
+    expect(replay(CLASSIC_SAVES["valley, with edits"])).toMatchInlineSnapshot(`
+      {
+        "cells": "b634fadf",
+        "health": [
+          100,
+          100,
+        ],
+        "state": "bb8ec8a7",
+        "turnNumber": 6,
+      }
+    `);
+  });
+  it("cliffs, long", () => {
+    expect(replay(CLASSIC_SAVES["cliffs, long"])).toMatchInlineSnapshot(`
+      {
+        "cells": "cb45214f",
+        "health": [
+          75,
+          93,
+        ],
+        "state": "1bdafe4e",
+        "turnNumber": 10,
+      }
+    `);
+  });
+  it("mountains", () => {
+    expect(replay(CLASSIC_SAVES["mountains"])).toMatchInlineSnapshot(`
+      {
+        "cells": "8177549e",
+        "health": [
+          100,
+          0,
+        ],
+        "state": "249bdd1e",
+        "turnNumber": 2,
+      }
+    `);
+  });
+  it("badlands", () => {
+    expect(replay(CLASSIC_SAVES["badlands"])).toMatchInlineSnapshot(`
+      {
+        "cells": "5b2e5df6",
+        "health": [
+          99,
+          100,
+        ],
+        "state": "778a43b6",
+        "turnNumber": 4,
+      }
+    `);
+  });
+  it("flats, random preset", () => {
+    expect(replay(CLASSIC_SAVES["flats, random preset"])).toMatchInlineSnapshot(`
+      {
+        "cells": "8b25ee3e",
+        "health": [
+          100,
+          100,
+        ],
+        "state": "069b5bcb",
+        "turnNumber": 5,
+      }
+    `);
+  });
+});
+
+/** Saves written by rules 2 (Phase 5a: materials, blast resistance and cover). */
+const RULES_2_SAVES: Record<string, string> = {
+  "mountains, rocky": JSON.stringify({ version: 2, rules: 2, seed: 1234, choice: "mountains", log: shots([[55, 70], [125, 70], [50, 75], [130, 75], [60, 80], [120, 80], [70, 72], [110, 72]]) }),
+  "cliffs, with a steel wall": JSON.stringify({
+    version: 2,
+    rules: 2,
+    seed: 808,
+    choice: "cliffs",
+    log: [
+      ...shots([[50, 78], [128, 80]]),
+      { kind: "edit", edit: { kind: "dirt", x: 640, y: 250, r: 12, material: 3 } },
+      { kind: "edit", edit: { kind: "dirt", x: 400, y: 300, r: 20, material: 2 } },
+      ...shots([[45, 85], [140, 70], [52, 80], [130, 76]]),
+    ],
+  }),
+  "random preset": JSON.stringify({ version: 2, rules: 2, seed: 4242, choice: "random", log: shots([[45, 66], [135, 66], [47, 66], [133, 66], [49, 66], [131, 66]]) }),
+};
+
+describe("golden replays: rules 2 (version 2 saves)", () => {
+  it("mountains, rocky", () => {
+    expect(replay(RULES_2_SAVES["mountains, rocky"])).toMatchInlineSnapshot(`
+      {
+        "cells": "21cb703e",
+        "health": [
+          100,
+          100,
+        ],
+        "state": "75336554",
+        "turnNumber": 8,
+      }
+    `);
+  });
+  it("cliffs, with a steel wall", () => {
+    expect(replay(RULES_2_SAVES["cliffs, with a steel wall"])).toMatchInlineSnapshot(`
+      {
+        "cells": "6945b9af",
+        "health": [
+          96,
+          100,
+        ],
+        "state": "db9655de",
+        "turnNumber": 6,
+      }
+    `);
+  });
+  it("random preset", () => {
+    expect(replay(RULES_2_SAVES["random preset"])).toMatchInlineSnapshot(`
+      {
+        "cells": "55012ae2",
+        "health": [
+          100,
+          100,
+        ],
+        "state": "67df0dda",
+        "turnNumber": 6,
+      }
+    `);
+  });
+});

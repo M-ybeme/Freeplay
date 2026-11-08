@@ -17,6 +17,7 @@ import {
 } from "./logic";
 import { MAX_WIND, runShot, startShot } from "./shot";
 import { placeTank } from "./tanks";
+import { CLASSIC_RULES } from "./rules";
 import { DIRT, createTerrain, surfaceY, type Terrain } from "./terrain";
 
 function fingerprint(t: Terrain): number {
@@ -228,7 +229,7 @@ describe("saving", () => {
     expect(r.lastShots[0]?.aim).toEqual({ angle: 48, power: 72 });
     expect(r.lastShots[1]?.aim).toEqual({ angle: 128, power: 66 });
     // And the same as playing those shots live.
-    const live = newMatch(31, "rolling");
+    const live = newMatch(31, "rolling", CLASSIC_RULES);
     shoot(live, 50, 70);
     shoot(live, 128, 66);
     shoot(live, 48, 72);

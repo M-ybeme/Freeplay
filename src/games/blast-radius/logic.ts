@@ -1,7 +1,8 @@
 import { deriveSeed, makeRng } from "./rng";
 import { DAMAGE_CAUSES, MAX_WIND, runShot, startSettle, startShot, type Aim, type ShotSim } from "./shot";
+import { CLASSIC_RULES, CURRENT_RULES, isRulesId, rulesFor, type Rules, type RulesId } from "./rules";
 import { placeTank, type PlayerId, type Tank } from "./tanks";
-import { PRESETS, addCircle, carveCapsule, carveCircle, generateBattlefield, type Preset, type Rect, type Terrain } from "./terrain";
+import { PRESETS, REINFORCED, ROCK, SOIL, addCircle, carveCapsule, carveCircle, generateBattlefield, type Preset, type Rect, type Terrain } from "./terrain";
 
 /*
  * A match: two players take turns firing until one (or neither) is left.
@@ -24,7 +25,11 @@ export const DEFAULT_AIMS: readonly [Aim, Aim] = [
 export type TerrainEdit =
   | { kind: "crater"; x: number; y: number; r: number }
   | { kind: "tunnel"; x0: number; y0: number; x1: number; y1: number; r: number }
-  | { kind: "dirt"; x: number; y: number; r: number };
+  /** Adds ground: soil unless `material` says rock or reinforced. */
+  | { kind: "dirt"; x: number; y: number; r: number; material?: number };
+
+/** Materials the development tools can add. */
+export const EDIT_MATERIALS: readonly number[] = [SOIL, ROCK, REINFORCED];
 
 export type LogEntry = { kind: "shot"; angle: number; power: number } | { kind: "edit"; edit: TerrainEdit };
 
@@ -43,6 +48,8 @@ export interface LastShot {
 }
 
 export interface Match {
+  /** The rules this match is played with; fixed for its whole life (see rules.ts). */
+  rules: Rules;
   seed: number;
   choice: PresetChoice;
   preset: Preset;
@@ -69,9 +76,10 @@ export function windFor(seed: number, turnNumber: number): number {
   return rng() < 0.5 ? -strength : strength;
 }
 
-export function newMatch(seed: number, choice: PresetChoice = "random"): Match {
-  const b = generateBattlefield(seed, choice);
+export function newMatch(seed: number, choice: PresetChoice = "random", rules: Rules = CURRENT_RULES): Match {
+  const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock });
   return {
+    rules,
     seed,
     choice,
     preset: b.preset,
@@ -102,7 +110,7 @@ export function fire(match: Match, aim: Aim): ShotSim {
   const a = clampAim(aim);
   match.aims[match.turn] = a;
   match.log.push({ kind: "shot", angle: a.angle, power: a.power });
-  return startShot(match.terrain, match.tanks, match.turn, a, match.wind);
+  return startShot(match.terrain, match.tanks, match.turn, a, match.wind, undefined, match.rules);
 }
 
 /** Where a finished shot came down, for the shooter's next turn. */
@@ -129,11 +137,11 @@ export function applyEdit(match: Match, edit: TerrainEdit): ShotSim | null {
   const t = match.terrain;
   let changed: Rect | null;
   if (edit.kind === "crater") changed = carveCircle(t, edit.x, edit.y, edit.r);
-  else if (edit.kind === "dirt") changed = addCircle(t, edit.x, edit.y, edit.r);
+  else if (edit.kind === "dirt") changed = addCircle(t, edit.x, edit.y, edit.r, edit.material ?? SOIL);
   else changed = carveCapsule(t, edit.x0, edit.y0, edit.x1, edit.y1, edit.r);
   if (!changed) return null;
   match.log.push({ kind: "edit", edit });
-  const sim = startSettle(t, match.tanks);
+  const sim = startSettle(t, match.tanks, match.rules);
   sim.dirty = changed;
   return sim;
 }
@@ -176,21 +184,27 @@ export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
 
 /* ---------- Saving ---------- */
 
-export interface SavedMatch {
-  version: 1;
-  seed: number;
-  choice: PresetChoice;
-  log: LogEntry[];
-}
+/**
+ * Version 1 (Phases 3-4) has no rules field: it's always the classic
+ * rules, and a classic match keeps being saved that way. Version 2 says
+ * which rules it's played with.
+ */
+export type SavedMatch = { version: 1; seed: number; choice: PresetChoice; log: LogEntry[] } | { version: 2; rules: RulesId; seed: number; choice: PresetChoice; log: LogEntry[] };
 
 export function saveOf(match: Match): SavedMatch {
-  return { version: 1, seed: match.seed, choice: match.choice, log: match.log.slice() };
+  const base = { seed: match.seed, choice: match.choice, log: match.log.slice() };
+  return match.rules.id === 1 ? { version: 1, ...base } : { version: 2, rules: match.rules.id, ...base };
+}
+
+export function rulesOf(saved: SavedMatch): Rules {
+  return saved.version === 1 ? CLASSIC_RULES : rulesFor(saved.rules);
 }
 
 function isEdit(e: unknown): e is TerrainEdit {
   const v = e as TerrainEdit;
   if (!v || typeof v !== "object" || typeof v.r !== "number") return false;
   if (v.kind === "tunnel") return [v.x0, v.y0, v.x1, v.y1].every(Number.isFinite);
+  if (v.kind === "dirt" && v.material !== undefined && !EDIT_MATERIALS.includes(v.material)) return false;
   return (v.kind === "crater" || v.kind === "dirt") && Number.isFinite(v.x) && Number.isFinite(v.y);
 }
 
@@ -198,7 +212,7 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
   const s = v as SavedMatch;
   return (
     !!s &&
-    s.version === 1 &&
+    (s.version === 1 || (s.version === 2 && isRulesId(s.rules))) &&
     Number.isInteger(s.seed) &&
     (s.choice === "random" || (PRESETS as readonly string[]).includes(s.choice)) &&
     Array.isArray(s.log) &&
@@ -208,7 +222,7 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
 
 /** Rebuilds a match by replaying its log; the physics is deterministic, so it ends exactly where it was. */
 export function restore(saved: SavedMatch): Match {
-  const match = newMatch(saved.seed, saved.choice);
+  const match = newMatch(saved.seed, saved.choice, rulesOf(saved));
   for (const entry of saved.log) {
     if (match.winner !== null) break;
     if (entry.kind === "shot") {

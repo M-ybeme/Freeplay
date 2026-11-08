@@ -162,6 +162,16 @@ export function distanceToTank(tank: Tank, x: number, y: number): number {
   return Math.hypot(dx, dy);
 }
 
+/** The point of the tank's box nearest to (x, y) (the point itself if inside). */
+export function nearestPointOnTank(tank: Tank, x: number, y: number): { x: number; y: number } {
+  const { lx, ly } = toLocal(tank, x, y);
+  const cx = Math.max(-HALF, Math.min(HALF, lx));
+  const cy = Math.max(-TANK_H, Math.min(0, ly));
+  const c = Math.cos(tank.tilt);
+  const s = Math.sin(tank.tilt);
+  return { x: tank.x + cx * c - cy * s, y: tank.y + cx * s + cy * c };
+}
+
 /** Where the barrel turns: the middle of the turret dome's base. */
 export function turretPivot(tank: Tank): { x: number; y: number } {
   return { x: tank.x + HULL_H * Math.sin(tank.tilt), y: tank.y - HULL_H * Math.cos(tank.tilt) };

@@ -15,9 +15,19 @@ import { deriveSeed, makeRng, range, type Rng } from "./rng";
 export const WORLD_W = 1200;
 export const WORLD_H = 600;
 
-/** Materials. Only dirt for now; weapons that add terrain can bring others. */
+/**
+ * Materials. How hard each is to blast through, and how much cover it
+ * gives, depends on the rules a match is played with (rules.ts); here
+ * they're only ids. Rock comes from the generator; reinforced ground is
+ * for things players build.
+ */
 export const AIR = 0;
-export const DIRT = 1;
+export const SOIL = 1;
+/** The classic name for soil: the only material before Phase 5. */
+export const DIRT = SOIL;
+export const ROCK = 2;
+export const REINFORCED = 3;
+export const MATERIALS = [AIR, SOIL, ROCK, REINFORCED] as const;
 
 export interface Terrain {
   readonly w: number;
@@ -134,6 +144,97 @@ export function carveCapsule(t: Terrain, x0: number, y0: number, x1: number, y1:
     }
   }
   return changed;
+}
+
+/**
+ * The cost for a blast at (cx, cy) to reach the centre of cell (x, y):
+ * the distance, plus each material's extra `resist` for the share of the
+ * path that runs through it. Sampled at the midpoints of half-cell steps.
+ * Gives up (returning Infinity) once the cost passes `limit`.
+ */
+function pathCost(t: Terrain, cx: number, cy: number, x: number, y: number, resist: readonly number[], limit: number): number {
+  const tx = x + 0.5;
+  const ty = y + 0.5;
+  const d = Math.hypot(tx - cx, ty - cy);
+  const n = Math.max(1, Math.ceil(d * 2));
+  const step = d / n;
+  let cost = d;
+  for (let i = 0; i < n; i++) {
+    const k = (i + 0.5) / n;
+    const m = cellAt(t, cx + (tx - cx) * k, cy + (ty - cy) * k);
+    if (m !== AIR) {
+      cost += step * (resist[m] ?? 0);
+      if (cost > limit) return Infinity;
+    }
+  }
+  return cost;
+}
+
+/**
+ * A blast's crater: every cell the blast can reach within `r` of cost
+ * (see pathCost), so hard ground shrinks the hole and shields what lies
+ * behind it. Where nothing in reach resists, it's exactly carveCircle.
+ *
+ * Every cost is measured against the ground as it was before this blast:
+ * the cells to remove are all found first, then removed together, so the
+ * order cells are visited in can't matter. A later blast sees the ground
+ * this one left.
+ */
+export function carveBlast(t: Terrain, cx: number, cy: number, r: number, resist: readonly number[]): Rect | null {
+  const box = clipRect(t, cx - r, cy - r, cx + r + 1, cy + r + 1);
+  if (!box || r <= 0) return null;
+  let hard = false;
+  for (let y = box.y0; y < box.y1 && !hard; y++) {
+    const row = y * t.w;
+    for (let x = box.x0; x < box.x1; x++) {
+      if ((resist[t.cells[row + x]] ?? 0) > 0) {
+        hard = true;
+        break;
+      }
+    }
+  }
+  if (!hard) return carveCircle(t, cx, cy, r);
+  const bw = box.x1 - box.x0;
+  const cut = new Uint8Array(bw * (box.y1 - box.y0));
+  for (let y = box.y0; y < box.y1; y++) {
+    const dy = y + 0.5 - cy;
+    for (let x = box.x0; x < box.x1; x++) {
+      if (t.cells[y * t.w + x] === AIR) continue;
+      const dx = x + 0.5 - cx;
+      if (dx * dx + dy * dy > r * r) continue;
+      if (pathCost(t, cx, cy, x, y, resist, r) <= r) cut[(y - box.y0) * bw + (x - box.x0)] = 1;
+    }
+  }
+  let changed: Rect | null = null;
+  for (let y = box.y0; y < box.y1; y++) {
+    for (let x = box.x0; x < box.x1; x++) {
+      if (!cut[(y - box.y0) * bw + (x - box.x0)]) continue;
+      t.cells[y * t.w + x] = AIR;
+      changed = changed ? { x0: Math.min(changed.x0, x), y0: changed.y0, x1: Math.max(changed.x1, x + 1), y1: y + 1 } : { x0: x, y0: y, x1: x + 1, y1: y + 1 };
+    }
+  }
+  return changed;
+}
+
+/**
+ * The cover between a blast at (x0, y0) and a point (x1, y1): the sum of
+ * each solid cell's `shield` along the line, per cell of length. The first
+ * half cell of the path is skipped: a shell bursts up to half a cell
+ * inside the ground it hit, and that is the burst, not cover.
+ */
+export function coverBetween(t: Terrain, x0: number, y0: number, x1: number, y1: number, shield: readonly number[]): number {
+  const d = Math.hypot(x1 - x0, y1 - y0);
+  if (d <= 0.5) return 0;
+  const n = Math.ceil(d * 2);
+  const step = d / n;
+  let cover = 0;
+  for (let i = 0; i < n; i++) {
+    if ((i + 0.5) * step < 0.5) continue;
+    const k = (i + 0.5) / n;
+    const m = cellAt(t, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k);
+    if (m !== AIR) cover += step * (shield[m] ?? 0);
+  }
+  return cover;
 }
 
 export interface Hit {
@@ -349,6 +450,91 @@ function build(seed: number, preset: Preset, w: number, h: number): Battlefield 
   return { seed, preset, terrain: t, spawns: [left, right], attempt: 0 };
 }
 
+/* ---------- Rock ---------- */
+
+/** Smooth 2-D value noise in [-1, 1], features about `wx` by `wy` cells. */
+function noise2(rng: Rng, wx: number, wy: number, w: number, h: number): (x: number, y: number) => number {
+  const nx = Math.ceil(w / wx) + 3;
+  const ny = Math.ceil(h / wy) + 3;
+  const v = new Float64Array(nx * ny);
+  for (let i = 0; i < v.length; i++) v[i] = rng() * 2 - 1;
+  const ox = rng() * wx;
+  const oy = rng() * wy;
+  const ease = (k: number) => (1 - Math.cos(k * Math.PI)) / 2;
+  // Lattice positions and blend weights per column and per row, worked out once:
+  // sampling every cell of the field then costs a few lookups each.
+  const ci = new Int32Array(w);
+  const cs = new Float64Array(w);
+  for (let x = 0; x < w; x++) {
+    const px = (x + ox) / wx;
+    ci[x] = Math.floor(px);
+    cs[x] = ease(px - ci[x]);
+  }
+  const rj = new Int32Array(h);
+  const rs = new Float64Array(h);
+  for (let y = 0; y < h; y++) {
+    const py = (y + oy) / wy;
+    rj[y] = Math.floor(py);
+    rs[y] = ease(py - rj[y]);
+  }
+  /** At whole cells (x in [0, w), y in [0, h)). */
+  return (x, y) => {
+    const r0 = rj[y] * nx + ci[x];
+    const r1 = r0 + nx;
+    const sx = cs[x];
+    const a = v[r0] + (v[r0 + 1] - v[r0]) * sx;
+    const b = v[r1] + (v[r1 + 1] - v[r1]) * sx;
+    return a + (b - a) * rs[y];
+  };
+}
+
+/**
+ * How rocky each preset is: `surface` biases rock at the surface, `deep`
+ * 80 cells down and below (higher is rockier). Mountains and cliffs show
+ * rock at the surface; flats are nearly all soil.
+ */
+const ROCKINESS: Record<Preset, { surface: number; deep: number }> = {
+  flats: { surface: -0.75, deep: -0.12 },
+  rolling: { surface: -0.6, deep: -0.02 },
+  valley: { surface: -0.5, deep: 0 },
+  badlands: { surface: -0.35, deep: 0.04 },
+  mountains: { surface: -0.18, deep: 0.08 },
+  cliffs: { surface: -0.15, deep: 0.06 },
+};
+const ROCK_THRESHOLD = 0.3;
+/** Soil kept around each spawn pad so neither side starts dug into rock. */
+const SPAWN_SOIL_HALF = PAD + BLEND + 12;
+const SPAWN_SOIL_DEPTH = 28;
+
+/**
+ * Turns some soil into rock: veins and boulders that get more common with
+ * depth, and a rocky floor near the bottom. Uses its own random stream, so
+ * the shape of the ground (and the spawns) is the same with or without it.
+ * Soil near both spawns is left alone, the same for each side.
+ */
+export function addRock(b: Battlefield): void {
+  const t = b.terrain;
+  const rng = makeRng(deriveSeed(b.seed, 7001));
+  const big = noise2(rng, 72, 26, t.w, t.h);
+  const small = noise2(rng, 22, 11, t.w, t.h);
+  const floor = noise(rng, 140, t.w);
+  const { surface, deep } = ROCKINESS[b.preset];
+  for (let x = 0; x < t.w; x++) {
+    const top = surfaceY(t, x);
+    const nearSpawn = b.spawns.some((s) => Math.abs(x - s) <= SPAWN_SOIL_HALF);
+    const floorTop = t.h - Math.round(28 + 34 * (floor(x) + 1));
+    for (let y = top; y < t.h; y++) {
+      const i = y * t.w + x;
+      if (t.cells[i] !== SOIL) continue;
+      const depth = y - top;
+      if (nearSpawn && depth < SPAWN_SOIL_DEPTH) continue;
+      const bias = surface + (deep - surface) * Math.min(1, depth / 80);
+      const v = 0.7 * big(x, y) + 0.3 * small(x, y) + bias;
+      if (v > ROCK_THRESHOLD || (y >= floorTop && depth > 40)) t.cells[i] = ROCK;
+    }
+  }
+}
+
 function spawnRise(b: Battlefield): number {
   return Math.abs(surfaceY(b.terrain, b.spawns[0]) - surfaceY(b.terrain, b.spawns[1])) / b.terrain.h;
 }
@@ -358,16 +544,21 @@ function spawnRise(b: Battlefield): number {
  * If one player would start far higher than the other, the map is rebuilt
  * from a derived seed (still reproducible); after a dozen tries the most
  * even one is used. Nothing else is required: open, flat maps are fine.
+ * With `rock`, rock is added once the shape is settled (see addRock).
  */
-export function generateBattlefield(seed: number, preset: Preset | "random" = "random", w = WORLD_W, h = WORLD_H): Battlefield {
+export function generateBattlefield(seed: number, preset: Preset | "random" = "random", w = WORLD_W, h = WORLD_H, opts: { rock?: boolean } = {}): Battlefield {
   const chosen = preset === "random" ? PRESETS[Math.floor(makeRng(deriveSeed(seed, 99))() * PRESETS.length)] : preset;
   let best: Battlefield | null = null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const b = build(attempt === 0 ? seed : deriveSeed(seed, attempt), chosen, w, h);
     b.seed = seed;
     b.attempt = attempt;
-    if (spawnRise(b) <= MAX_SPAWN_RISE) return b;
+    if (spawnRise(b) <= MAX_SPAWN_RISE) {
+      best = b;
+      break;
+    }
     if (!best || spawnRise(b) < spawnRise(best)) best = b;
   }
+  if (opts.rock) addRock(best!);
   return best!;
 }

@@ -3,7 +3,7 @@ import { ConfirmPrompt } from "../../components/ConfirmPrompt/ConfirmPrompt";
 import { Battlefield, type Tool, type ToolAction } from "./Battlefield";
 import { NAMES, type PresetChoice, type TerrainEdit } from "./logic";
 import { MAX_WIND } from "./shot";
-import { PRESETS, PRESET_INFO } from "./terrain";
+import { PRESETS, PRESET_INFO, REINFORCED, ROCK, SOIL } from "./terrain";
 import { useBlastRadius } from "./useBlastRadius";
 import "./BlastRadius.css";
 
@@ -24,8 +24,11 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "large", label: "Large", hint: "Tap the ground to blast a large crater." },
   { id: "tunnel", label: "Tunnel", hint: "Drag through the ground to cut a tunnel." },
   { id: "dirt", label: "Add dirt", hint: "Tap to drop a mound of new ground." },
+  { id: "rock", label: "Add rock", hint: "Tap to drop a lump of rock." },
+  { id: "steel", label: "Add steel", hint: "Tap to drop a block of reinforced ground." },
 ];
-const RADII = { small: 16, medium: 30, large: 55, tunnel: 9, dirt: 28 } as const;
+const RADII = { small: 16, medium: 30, large: 55, tunnel: 9, dirt: 28, rock: 20, steel: 12 } as const;
+const ADDS = { dirt: SOIL, rock: ROCK, steel: REINFORCED } as const;
 const SHORT = ["P1", "P2"] as const;
 
 /** Elevation above the horizon and which way the barrel points. */
@@ -134,7 +137,7 @@ export function BlastRadius() {
 
   const onTool = (a: ToolAction) => {
     const r = RADII[tool];
-    const e: TerrainEdit = a.kind === "blast" ? { kind: "crater", x: a.x, y: a.y, r } : a.kind === "dirt" ? { kind: "dirt", x: a.x, y: a.y, r } : { ...a, kind: "tunnel", r };
+    const e: TerrainEdit = a.kind === "blast" ? { kind: "crater", x: a.x, y: a.y, r } : a.kind === "dirt" ? { kind: "dirt", x: a.x, y: a.y, r, ...(tool === "rock" || tool === "steel" ? { material: ADDS[tool] } : {}) } : { ...a, kind: "tunnel", r };
     g.edit(e);
   };
 

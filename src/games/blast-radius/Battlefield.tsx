@@ -2,7 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNod
 import { dragAim, guideLength, roundAim, type DragAim } from "./aiming";
 import { approach, fitCamera, followCamera, prefersFollow, toScreen, toWorld, visibleSpan, type Camera, type Viewport } from "./camera";
 import type { LastShot } from "./logic";
-import { hexToRgb, paintTerrain, type TerrainPalette } from "./paint";
+import { MATERIAL_COLOURS, hexToRgb, paintTerrain, type TerrainPalette } from "./paint";
 import type { Aim, ShotSim } from "./shot";
 import { DOME_R, HULL_H, TANK_H, TANK_W, muzzle, turretPivot, type PlayerId, type Tank } from "./tanks";
 import type { Rect, Terrain } from "./terrain";
@@ -25,7 +25,7 @@ import type { Rect, Terrain } from "./terrain";
  * they used and a marker where it came down. No trajectory is drawn.
  */
 
-export type Tool = "small" | "medium" | "large" | "tunnel" | "dirt";
+export type Tool = "small" | "medium" | "large" | "tunnel" | "dirt" | "rock" | "steel";
 
 export type ToolAction =
   | { kind: "blast"; x: number; y: number }
@@ -111,6 +111,7 @@ function readTokens(el: Element): Tokens {
       deep: [20, 12, 44],
       edge: [edge[0] * 0.75, edge[1] * 0.75, edge[2] * 0.75 + 40],
       rim: [Math.min(255, edge[0] + 120), 255, Math.min(255, edge[2] + 150)],
+      ...MATERIAL_COLOURS,
     },
   };
 }
@@ -635,7 +636,7 @@ export function Battlefield(props: Props) {
       e.currentTarget.setPointerCapture(e.pointerId);
       tunnel.current = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
       needsDraw.current = true;
-    } else if (props.tool === "dirt") props.onTool({ kind: "dirt", x: p.x, y: p.y });
+    } else if (props.tool === "dirt" || props.tool === "rock" || props.tool === "steel") props.onTool({ kind: "dirt", x: p.x, y: p.y });
     else props.onTool({ kind: "blast", x: p.x, y: p.y });
   };
 

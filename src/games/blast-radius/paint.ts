@@ -1,10 +1,16 @@
-import { AIR, type Rect, type Terrain } from "./terrain";
+import { AIR, REINFORCED, ROCK, type Rect, type Terrain } from "./terrain";
 
 /*
  * Turns terrain cells into pixels, one pixel per cell, into an image the
  * renderer scales onto the screen. Only the area a blast changed is
  * repainted. Exposed edges glow so every crater wall, tunnel roof and
  * overhang reads clearly, even small on a phone.
+ *
+ * Materials differ in brightness and texture as well as hue, so they tell
+ * apart without colour too, and the texture is coarse (blocks of cells)
+ * so it survives the field being scaled down three times on a phone:
+ * soil is the plain purple gradient, rock is lighter slate in uneven
+ * chunks, reinforced ground is bright steel plating with dark seams.
  */
 
 export type RGB = [number, number, number];
@@ -17,6 +23,50 @@ export interface TerrainPalette {
   edge: RGB;
   /** The brightest line, right on the surface. */
   rim: RGB;
+  /** Rock near the top and at the bottom. */
+  rock: RGB;
+  rockDeep: RGB;
+  /** Reinforced plating and the seams between plates. */
+  steel: RGB;
+  seam: RGB;
+}
+
+/** Defaults for the materials; the renderer takes the soil colours from the theme. */
+export const MATERIAL_COLOURS = {
+  rock: [86, 94, 124] as RGB,
+  rockDeep: [46, 50, 72] as RGB,
+  steel: [150, 166, 190] as RGB,
+  seam: [62, 70, 92] as RGB,
+};
+
+/** A fixed pseudo-random value in [0, 1) for a grid position: texture that never shimmers. */
+function hash2(x: number, y: number): number {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Size of rock chunks and steel plates, in cells. */
+const CHUNK = 6;
+const PLATE_W = 16;
+const PLATE_H = 8;
+
+function materialBase(m: number, x: number, y: number, depth: number, soil: RGB, pal: TerrainPalette): RGB {
+  if (m === ROCK) {
+    const c = mix(pal.rock, pal.rockDeep, depth);
+    // Uneven chunks: each block of cells a little lighter or darker, offset every other row of blocks.
+    const by = Math.floor(y / CHUNK);
+    const k = 0.82 + 0.3 * hash2(Math.floor((x + (by & 1) * 3) / CHUNK), by);
+    return [c[0] * k, c[1] * k, c[2] * k];
+  }
+  if (m === REINFORCED) {
+    // Plates in staggered rows, with a dark seam round each.
+    const row = Math.floor(y / PLATE_H);
+    const px = (x + (row & 1) * (PLATE_W / 2)) % PLATE_W;
+    if (y % PLATE_H === 0 || px === 0) return pal.seam;
+    return pal.steel;
+  }
+  return soil;
 }
 
 /** How far down from an exposed top the glow fades. */
@@ -51,14 +101,17 @@ export function paintTerrain(img: ImageData, t: Terrain, rect: Rect, pal: Terrai
   const data = img.data;
   const air = (x: number, y: number) => y < 0 || (x >= 0 && x < w && y < t.h && cells[y * w + x] === AIR);
   for (let y = r.y0; y < r.y1; y++) {
-    const base = mix(pal.top, pal.deep, Math.min(1, y / t.h) ** 0.8);
+    const depth = Math.min(1, y / t.h) ** 0.8;
+    const soil = mix(pal.top, pal.deep, depth);
     const gridRow = y % GRID === 0;
     for (let x = r.x0; x < r.x1; x++) {
       const o = (y * w + x) * 4;
-      if (cells[y * w + x] === AIR) {
+      const m = cells[y * w + x];
+      if (m === AIR) {
         data[o + 3] = 0;
         continue;
       }
+      const base = materialBase(m, x, y, depth, soil, pal);
       let up = 0;
       while (up < GLOW_DEPTH && !air(x, y - up - 1)) up++;
       let c: RGB;

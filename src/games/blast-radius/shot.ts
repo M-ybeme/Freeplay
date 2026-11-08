@@ -1,5 +1,6 @@
-import { DT, checkSupport, distanceToTank, muzzle, stepTanks, tankContains, type PlayerId, type Tank } from "./tanks";
-import { carveCircle, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
+import { CLASSIC_RULES, type Rules } from "./rules";
+import { DT, checkSupport, distanceToTank, muzzle, nearestPointOnTank, stepTanks, tankContains, type PlayerId, type Tank } from "./tanks";
+import { carveBlast, carveCircle, coverBetween, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
 import { STANDARD_SHELL, type Weapon } from "./weapons";
 
 /*
@@ -60,6 +61,8 @@ export interface ShotSim {
   terrain: Terrain;
   tanks: Tank[];
   weapon: Weapon;
+  /** The rules the match is played with: how blasts treat materials. */
+  rules: Rules;
   /** Wind as an acceleration, cells/s². */
   windAccel: number;
   shell: Shell | null;
@@ -119,13 +122,14 @@ export function flightStep(shell: Shell, terrain: Terrain, tanks: readonly Tank[
 }
 
 /** Starts a shot from `shooter`. Mutates `terrain` and `tanks` as it plays. */
-export function startShot(terrain: Terrain, tanks: Tank[], shooter: PlayerId, aim: Aim, wind: number, weapon: Weapon = STANDARD_SHELL): ShotSim {
+export function startShot(terrain: Terrain, tanks: Tank[], shooter: PlayerId, aim: Aim, wind: number, weapon: Weapon = STANDARD_SHELL, rules: Rules = CLASSIC_RULES): ShotSim {
   const tank = tanks.find((t) => t.id === shooter)!;
   const shell = makeShell(tank, aim, weapon);
   return {
     terrain,
     tanks,
     weapon,
+    rules,
     windAccel: wind * WIND_ACCEL * weapon.windScale,
     shell,
     time: 0,
@@ -137,9 +141,9 @@ export function startShot(terrain: Terrain, tanks: Tank[], shooter: PlayerId, ai
 }
 
 /** A sim with nothing in flight: ground already changed, tanks settling (the debug tools use this). */
-export function startSettle(terrain: Terrain, tanks: Tank[]): ShotSim {
+export function startSettle(terrain: Terrain, tanks: Tank[], rules: Rules = CLASSIC_RULES): ShotSim {
   checkSupport(terrain, tanks);
-  return { terrain, tanks, weapon: STANDARD_SHELL, windAccel: 0, shell: null, time: 0, phase: "settle", events: [], dirty: null, startHealth: tanks.map((t) => t.health) };
+  return { terrain, tanks, weapon: STANDARD_SHELL, rules, windAccel: 0, shell: null, time: 0, phase: "settle", events: [], dirty: null, startHealth: tanks.map((t) => t.health) };
 }
 
 function hurt(sim: ShotSim, tank: Tank, amount: number, cause: DamageCause): void {
@@ -155,13 +159,35 @@ export function blastDamage(distance: number, weapon: Weapon = STANDARD_SHELL): 
   return Math.round(weapon.damage * (1 - distance / weapon.blastRadius));
 }
 
+/**
+ * Cover between a blast and a tank: what the blast must pass through to
+ * reach the tank's nearest point, as extra distance (see coverBetween).
+ */
+export function coverFor(terrain: Terrain, tank: Tank, x: number, y: number, rules: Rules): number {
+  if (!rules.blast) return 0;
+  const p = nearestPointOnTank(tank, x, y);
+  return coverBetween(terrain, x, y, p.x, p.y, rules.blast.shield);
+}
+
 function explode(sim: ShotSim, x: number, y: number, direct: PlayerId | null): void {
   const w = sim.weapon;
+  const blast = sim.rules.blast;
   sim.events.push({ t: sim.time, kind: "explode", x, y, radius: w.crater, direct });
-  sim.dirty = unionRect(sim.dirty, carveCircle(sim.terrain, x, y, w.crater));
-  for (const tank of sim.tanks) {
-    if (tank.id === direct) hurt(sim, tank, w.directDamage, "direct");
-    else hurt(sim, tank, blastDamage(distanceToTank(tank, x, y), w), "blast");
+  if (!blast) {
+    // Classic rules: round crater, no cover (frozen; see rules.ts).
+    sim.dirty = unionRect(sim.dirty, carveCircle(sim.terrain, x, y, w.crater));
+    for (const tank of sim.tanks) {
+      if (tank.id === direct) hurt(sim, tank, w.directDamage, "direct");
+      else hurt(sim, tank, blastDamage(distanceToTank(tank, x, y), w), "blast");
+    }
+  } else {
+    // Damage first: cover is the ground as it stood when the blast went
+    // off, not the hole the blast is about to make in it.
+    for (const tank of sim.tanks) {
+      if (tank.id === direct) hurt(sim, tank, w.directDamage, "direct");
+      else hurt(sim, tank, blastDamage(distanceToTank(tank, x, y) + coverFor(sim.terrain, tank, x, y, sim.rules), w), "blast");
+    }
+    sim.dirty = unionRect(sim.dirty, carveBlast(sim.terrain, x, y, w.crater, blast.resist));
   }
   checkSupport(sim.terrain, sim.tanks);
 }
