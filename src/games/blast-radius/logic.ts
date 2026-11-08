@@ -1,7 +1,8 @@
+import { applyBuild, planBuild, type BuildPlan, type FortId } from "./fortify";
 import { addGems, settleGems, type Gem, type Mining } from "./gems";
 import { deriveSeed, makeRng } from "./rng";
 import { DAMAGE_CAUSES, MAX_WIND, runShot, startSettle, startShot, type Aim, type ShotSim } from "./shot";
-import { CLASSIC_RULES, CURRENT_RULES, isRulesId, rulesFor, weaponIn, type Rules, type RulesId } from "./rules";
+import { CLASSIC_RULES, CURRENT_RULES, fortIn, isRulesId, rulesFor, weaponIn, type Rules, type RulesId } from "./rules";
 import { placeTank, type PlayerId, type Tank } from "./tanks";
 import { PRESETS, REINFORCED, ROCK, SOIL, addCircle, carveCapsule, carveCircle, generateBattlefield, type Preset, type Rect, type Terrain } from "./terrain";
 
@@ -32,8 +33,24 @@ export type TerrainEdit =
 /** Materials the development tools can add. */
 export const EDIT_MATERIALS: readonly number[] = [SOIL, ROCK, REINFORCED];
 
-/** A shot; `weapon` is the weapon's id, given whenever the rules offer a choice. */
-export type LogEntry = { kind: "shot"; angle: number; power: number; weapon?: string } | { kind: "edit"; edit: TerrainEdit };
+/**
+ * What happened, in order. A shot (`weapon` is the weapon's id, given
+ * whenever the rules offer a choice) or a build is a turn's action and
+ * passes the turn; a purchase doesn't (rules 5+). An edit or a grant comes
+ * from the development tools and never passes the turn: a grant gives a
+ * player gems, for trying the shop without mining first.
+ */
+export type LogEntry =
+  | { kind: "shot"; angle: number; power: number; weapon?: string }
+  | { kind: "edit"; edit: TerrainEdit }
+  | { kind: "buy"; item: FortId }
+  | { kind: "build"; item: FortId; x: number }
+  | { kind: "grant"; player: PlayerId; amount: number };
+
+/** How many of each fortification a player holds, bought but not yet built. */
+export type Stock = Record<FortId, number>;
+
+const emptyStock = (): Stock => ({ earthwork: 0, wall: 0, bunker: 0 });
 
 /**
  * What a player's last shot did, shown on their next turn so a miss tells
@@ -83,8 +100,17 @@ export interface Match {
   lastShots: [LastShot | null, LastShot | null];
   /** The gems in the ground (empty under rules without them; see gems.ts). */
   gems: Gem[];
-  /** The value of the gems each player has collected. */
+  /**
+   * The gems each player has to spend. Always: purse + spent = collected
+   * (see gems.ts gemLedger) + granted.
+   */
   purse: [number, number];
+  /** Gems each player has spent in the shop (rules 5+). */
+  spent: [number, number];
+  /** Gems each player was given by the development tools. */
+  granted: [number, number];
+  /** Fortifications each player has bought and not yet built (rules 5+). */
+  stock: [Stock, Stock];
   winner: Winner;
   log: LogEntry[];
 }
@@ -130,7 +156,7 @@ export function windWalk(seed: number, turnNumber: number): number {
 }
 
 export function newMatch(seed: number, choice: PresetChoice = "random", rules: Rules = CURRENT_RULES): Match {
-  const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock, outcrops: rules.outcrops });
+  const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock, outcrops: rules.outcrops, settle: rules.collapse });
   const gems = rules.gems ? addGems(b) : [];
   return {
     rules,
@@ -147,9 +173,22 @@ export function newMatch(seed: number, choice: PresetChoice = "random", rules: R
     lastShots: [null, null],
     gems,
     purse: [0, 0],
+    spent: [0, 0],
+    granted: [0, 0],
+    stock: [emptyStock(), emptyStock()],
     winner: null,
     log: [],
   };
+}
+
+/** Turns left before the turn limit ends the match (null with no limit). */
+export function turnsLeft(match: Match): number | null {
+  return match.rules.turnLimit === null ? null : Math.max(0, match.rules.turnLimit - match.turnNumber);
+}
+
+/** Whether a finished match ended on the turn limit rather than with a tank destroyed. */
+export function endedOnTime(match: Match): boolean {
+  return match.winner !== null && match.tanks.every((t) => t.health > 0);
 }
 
 export function winnerOf(tanks: readonly Tank[]): Winner {
@@ -213,7 +252,7 @@ export function finishTurn(match: Match, sim: ShotSim): Mining | null {
   const last = lastShotOf(sim, match.aims[match.turn], match.rules.arsenal.length > 1);
   let mining: Mining | null = null;
   if (match.rules.gems) {
-    mining = settleGems(match.gems, match.terrain, match.turn);
+    mining = settleGems(match.gems, match.terrain, match.turn, sim.crumbled);
     match.purse[match.turn] += mining.value;
     last.mined = mining.value;
     last.found = mining.revealed.length;
@@ -229,6 +268,12 @@ function decideOrPass(match: Match): void {
   if (match.winner !== null) return;
   match.turn = match.turn === 0 ? 1 : 0;
   match.turnNumber += 1;
+  const limit = match.rules.turnLimit;
+  if (limit !== null && match.turnNumber >= limit) {
+    const [a, b] = match.tanks.map((t) => t.health);
+    match.winner = a === b ? "draw" : a > b ? 0 : 1;
+    return;
+  }
   match.wind = match.rules.wind === "walk" ? nextWind(match.seed, match.turnNumber, match.wind) : windFor(match.seed, match.turnNumber);
 }
 
@@ -252,6 +297,73 @@ export function finishEdit(match: Match): void {
   match.winner = winnerOf(match.tanks);
 }
 
+/* ---------- The shop and building (rules 5+) ---------- */
+
+/** "a wall", "an earthwork". */
+const an = (name: string) => `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name.toLowerCase()}`;
+
+/** Why `player` can't buy `item` now, or null if they can. Buying doesn't use the turn's action; only the gems and what they hold matter. */
+export function buyProblem(match: Match, item: FortId, player: PlayerId = match.turn): string | null {
+  const f = fortIn(match.rules, item);
+  if (!f) return "There's no shop in this match.";
+  if (match.winner !== null) return "The match is over.";
+  if (match.stock[player][item] >= f.hold) return f.hold === 1 ? `You already hold ${an(f.name)}: build it first.` : `You can hold ${f.hold} at a time: build one first.`;
+  const short = f.price - match.purse[player];
+  if (short > 0) return `Not enough gems: ${an(f.name)} costs ${f.price} and you have ${match.purse[player]}.`;
+  return null;
+}
+
+/** The current player buys `item`, if they can. Doesn't pass the turn. Returns whether they did. */
+export function buy(match: Match, item: FortId): boolean {
+  if (buyProblem(match, item) !== null) return false;
+  const f = fortIn(match.rules, item)!;
+  const p = match.turn;
+  match.purse[p] -= f.price;
+  match.spent[p] += f.price;
+  match.stock[p][item] += 1;
+  match.log.push({ kind: "buy", item });
+  return true;
+}
+
+/** Where `player` would build `item` with its middle at column x, and whether they can: they must hold one, and the ground must allow it. */
+export function buildPlanFor(match: Match, item: FortId, x: number, player: PlayerId = match.turn): BuildPlan {
+  const plan = planBuild(match.terrain, match.tanks, player, item, x);
+  const f = fortIn(match.rules, item);
+  if (!f) return { ...plan, ok: false, reason: "There's no shop in this match." };
+  if (match.winner !== null) return { ...plan, ok: false, reason: "The match is over." };
+  if (match.stock[player][item] < 1) return { ...plan, ok: false, reason: `Buy ${an(f.name)} first.` };
+  return plan;
+}
+
+/**
+ * The current player builds `item` there: their action for the turn. Returns
+ * the settling it starts (nothing falls: building only fills open air), or
+ * null if it can't be built. Call finishBuild when it has settled.
+ */
+export function build(match: Match, item: FortId, x: number): ShotSim | null {
+  const plan = buildPlanFor(match, item, x);
+  if (!plan.ok) return null;
+  const changed = applyBuild(match.terrain, plan);
+  match.stock[match.turn][item] -= 1;
+  match.log.push({ kind: "build", item, x: Math.round(x) });
+  const sim = startSettle(match.terrain, match.tanks, match.rules);
+  sim.dirty = changed;
+  return sim;
+}
+
+/** After a build: like a shot, it ends the turn. */
+export function finishBuild(match: Match): void {
+  decideOrPass(match);
+}
+
+/** Development: gives a player gems (logged, so replays agree). */
+export function grant(match: Match, player: PlayerId, amount: number): void {
+  if (!Number.isInteger(amount) || amount <= 0) return;
+  match.purse[player] += amount;
+  match.granted[player] += amount;
+  match.log.push({ kind: "grant", player, amount });
+}
+
 /* ---------- Telling the players what happened ---------- */
 
 const gemWord = (n: number) => (n === 1 ? "gem" : "gems");
@@ -262,6 +374,7 @@ export function describeMining(m: Mining | null, shooter: PlayerId): string {
   const out: string[] = [];
   if (m.value > 0) out.push(`${NAMES[shooter]} collects ${m.value} ${gemWord(m.value)}.`);
   if (m.revealed.length > 0) out.push(m.revealed.length === 1 ? "A gem is uncovered." : `${m.revealed.length} gems are uncovered.`);
+  if (m.lost.length > 0) out.push(m.lost.length === 1 ? "A gem falls away with the ground." : `${m.lost.length} gems fall away with the ground.`);
   return out.join(" ");
 }
 
@@ -292,6 +405,7 @@ export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
   }
   if (explode && hits.length === 0) out.push(shooter === null ? "No damage." : "Missed.");
   if (hits.length) out.push(`${hits.join(". ")}.`);
+  if (sim.events.some((e) => e.kind === "collapse")) out.push("Ground with nothing under it crumbles away.");
   const destroyed = sim.events.filter((e) => e.kind === "destroyed").map((e) => NAMES[(e as { id: PlayerId }).id]);
   if (destroyed.length) out.push(`${list(destroyed)} destroyed!`);
   return out.join(" ");
@@ -333,7 +447,14 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
     Number.isInteger(s.seed) &&
     (s.choice === "random" || (PRESETS as readonly string[]).includes(s.choice)) &&
     Array.isArray(s.log) &&
-    s.log.every((e) => (e?.kind === "shot" ? shotOk(e) : e?.kind === "edit" && isEdit(e.edit)))
+    s.log.every((e) => {
+      if (e?.kind === "shot") return shotOk(e);
+      if (e?.kind === "edit") return isEdit(e.edit);
+      if (e?.kind === "buy") return fortIn(rules, e.item) !== undefined;
+      if (e?.kind === "build") return fortIn(rules, e.item) !== undefined && Number.isFinite(e.x);
+      if (e?.kind === "grant") return (e.player === 0 || e.player === 1) && Number.isInteger(e.amount) && e.amount > 0;
+      return false;
+    })
   );
 }
 
@@ -345,6 +466,16 @@ export function restore(saved: SavedMatch): Match {
     if (entry.kind === "shot") {
       const sim = runShot(fire(match, { angle: entry.angle, power: entry.power }, entry.weapon));
       finishTurn(match, sim);
+    } else if (entry.kind === "buy") {
+      buy(match, entry.item);
+    } else if (entry.kind === "build") {
+      const sim = build(match, entry.item, entry.x);
+      if (sim) {
+        runShot(sim);
+        finishBuild(match);
+      }
+    } else if (entry.kind === "grant") {
+      grant(match, entry.player, entry.amount);
     } else {
       const sim = applyEdit(match, entry.edit);
       if (sim) runShot(sim);

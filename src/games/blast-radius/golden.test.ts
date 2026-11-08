@@ -26,8 +26,11 @@ function fnv(bytes: Uint8Array | string): string {
 function fingerprint(m: Match) {
   // Gems (rules 4+) are only fingerprinted where there are any, so older fixtures keep their exact shape.
   const gems = m.gems.length ? { gems: fnv(JSON.stringify({ gems: m.gems, purse: m.purse })), purse: m.purse } : {};
+  // Likewise the shop (rules 5+).
+  const shop = m.rules.shop ? { spent: m.spent, stock: fnv(JSON.stringify(m.stock)) } : {};
   return {
     ...gems,
+    ...shop,
     cells: fnv(m.terrain.cells),
     state: fnv(JSON.stringify({ tanks: m.tanks, turn: m.turn, turnNumber: m.turnNumber, wind: m.wind, aims: m.aims, lastShots: m.lastShots, winner: m.winner })),
     health: m.tanks.map((t) => t.health),
@@ -333,6 +336,53 @@ describe("golden replays: rules 4 (version 2 saves)", () => {
           2,
         ],
         "state": "e7de1845",
+        "turnNumber": 6,
+      }
+    `);
+  });
+});
+
+/** Saves written by rules 5 (Phase 5d: the shop, fortifications, and ground that crumbles with nothing under it). */
+const RULES_5_SAVES: Record<string, string> = {
+  "flats, a bunker and a wall under fire": JSON.stringify({
+    version: 2,
+    rules: 5,
+    seed: 3,
+    choice: "flats",
+    log: [
+      { kind: "grant", player: 0, amount: 12 },
+      { kind: "buy", item: "bunker" },
+      { kind: "build", item: "bunker", x: 0 },
+      { kind: "grant", player: 1, amount: 6 },
+      { kind: "buy", item: "wall" },
+      { kind: "buy", item: "earthwork" },
+      ...armed([["mortar", 120, 60]]),
+      { kind: "buy", item: "wall" },
+      ...armed([["spike", 60, 60], ["scatter", 125, 55], ["mortar", 50, 62], ["mortar", 118, 58]]),
+    ],
+  }),
+};
+
+describe("golden replays: rules 5 (version 2 saves)", () => {
+  it("flats, a bunker and a wall under fire", () => {
+    expect(replay(RULES_5_SAVES["flats, a bunker and a wall under fire"])).toMatchInlineSnapshot(`
+      {
+        "cells": "ad46c523",
+        "gems": "6d0ed74c",
+        "health": [
+          94,
+          100,
+        ],
+        "purse": [
+          6,
+          1,
+        ],
+        "spent": [
+          12,
+          6,
+        ],
+        "state": "fdc0c55a",
+        "stock": "d12c9af2",
         "turnNumber": 6,
       }
     `);

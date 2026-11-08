@@ -1,6 +1,6 @@
 import { CLASSIC_RULES, type Rules } from "./rules";
 import { DT, checkSupport, distanceToTank, muzzle, nearestPointOnTank, stepTanks, tankContains, type PlayerId, type Tank } from "./tanks";
-import { AIR, carveBlast, carveCapsule, carveCircle, cellAt, coverBetween, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
+import { AIR, carveBlast, carveCapsule, carveCircle, cellAt, collapseLoose, coverBetween, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
 import { STANDARD_SHELL, type Weapon } from "./weapons";
 
 /*
@@ -68,6 +68,8 @@ export type ShotEvent =
   | { t: number; kind: "land"; id: PlayerId; distance: number }
   | { t: number; kind: "leave"; x: number; y: number }
   | { t: number; kind: "fizzle" }
+  /** Ground cut off from the floor crumbled away (rules 5+): how many cells, and roughly where. */
+  | { t: number; kind: "collapse"; cells: number; x: number; y: number }
   | { t: number; kind: "destroyed"; id: PlayerId };
 
 export interface ShotSim {
@@ -88,6 +90,8 @@ export interface ShotSim {
   dirty: Rect | null;
   /** Health at launch, to report who was destroyed by this shot. */
   startHealth: number[];
+  /** Cells that crumbled for want of support (rules 5+): gems in them fall away, lost, rather than being collected. */
+  crumbled: Set<number>;
 }
 
 export type Impact = { kind: "ground"; x: number; y: number } | { kind: "tank"; id: PlayerId; x: number; y: number } | { kind: "leave"; x: number; y: number };
@@ -153,13 +157,14 @@ export function startShot(terrain: Terrain, tanks: Tank[], shooter: PlayerId, ai
     events: [{ t: 0, kind: "launch", x: shell.x, y: shell.y }],
     dirty: null,
     startHealth: tanks.map((t) => t.health),
+    crumbled: new Set(),
   };
 }
 
 /** A sim with nothing in flight: ground already changed, tanks settling (the debug tools use this). */
 export function startSettle(terrain: Terrain, tanks: Tank[], rules: Rules = CLASSIC_RULES): ShotSim {
   checkSupport(terrain, tanks);
-  return { terrain, tanks, weapon: STANDARD_SHELL, rules, wind: 0, windAccel: 0, shells: [], time: 0, phase: "settle", events: [], dirty: null, startHealth: tanks.map((t) => t.health) };
+  return { terrain, tanks, weapon: STANDARD_SHELL, rules, wind: 0, windAccel: 0, shells: [], time: 0, phase: "settle", events: [], dirty: null, startHealth: tanks.map((t) => t.health), crumbled: new Set() };
 }
 
 function hurt(sim: ShotSim, tank: Tank, amount: number, cause: DamageCause): void {
@@ -207,9 +212,20 @@ function explode(sim: ShotSim, x: number, y: number, direct: PlayerId | null, w:
       if (tank.id === direct) hurt(sim, tank, w.directDamage, "direct");
       else hurt(sim, tank, blastDamage(distanceToTank(tank, x, y) + coverFor(sim.terrain, tank, x, y, sim.rules), w), "blast");
     }
-    sim.dirty = unionRect(sim.dirty, carveBlast(sim.terrain, x, y, w.crater, felt(blast.resist, w.pierce)));
+    cut(sim, carveBlast(sim.terrain, x, y, w.crater, felt(blast.resist, w.pierce)));
   }
   checkSupport(sim.terrain, sim.tanks);
+}
+
+/** Ground a blast or a bore has just cut away; under rules with support, whatever that cut loose crumbles. */
+function cut(sim: ShotSim, changed: Rect | null): void {
+  sim.dirty = unionRect(sim.dirty, changed);
+  if (!sim.rules.collapse || !changed) return;
+  const fell = collapseLoose(sim.terrain, changed, undefined, sim.crumbled);
+  if (fell.cells === 0) return;
+  sim.dirty = unionRect(sim.dirty, fell.changed);
+  const r = fell.changed!;
+  sim.events.push({ t: sim.time, kind: "collapse", cells: fell.cells, x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 });
 }
 
 /** One step for one projectile: what's still flying afterwards (none, itself, or its fragments). */
@@ -283,7 +299,7 @@ function boreStep(sim: ShotSim, shell: Shell, w: Weapon): Shell[] {
   const n = Math.max(1, Math.ceil(len * 2));
   const cutTunnel = (x: number, y: number) => {
     sim.events.push({ t: sim.time, kind: "bore", x0: bore.fromX, y0: bore.fromY, x1: x, y1: y });
-    sim.dirty = unionRect(sim.dirty, carveCapsule(t, bore.fromX, bore.fromY, x, y, BORE_RADIUS));
+    cut(sim, carveCapsule(t, bore.fromX, bore.fromY, x, y, BORE_RADIUS));
   };
   for (let i = 1; i <= n; i++) {
     const x = x0 + ((x1 - x0) * i) / n;

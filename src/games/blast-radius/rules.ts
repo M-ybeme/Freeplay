@@ -1,3 +1,4 @@
+import { FORTIFICATIONS, type FortId, type Fortification } from "./fortify";
 import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
 
 /*
@@ -10,7 +11,7 @@ import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
  * every id and fails if history moves.
  */
 
-export type RulesId = 1 | 2 | 3 | 4;
+export type RulesId = 1 | 2 | 3 | 4 | 5;
 
 /** Per-material numbers, indexed by material id (AIR, SOIL, ROCK, REINFORCED; see terrain.ts). */
 export interface BlastRules {
@@ -45,10 +46,21 @@ export interface Rules {
   arsenal: readonly Weapon[];
   /** Gem deposits in the ground, found and collected by blasting (see gems.ts). */
   gems: boolean;
+  /** Fortifications players can buy with gems and build (see fortify.ts), or null for no shop. */
+  shop: readonly Fortification[] | null;
+  /** Ground cut off from the field's floor crumbles away after a blast (see terrain.ts collapseLoose). */
+  collapse: boolean;
+  /**
+   * Turns after which the match ends however it stands: the tank with more
+   * health wins, equal health is a draw. A guarantee that every match
+   * finishes, even one where neither player can reach the other; null for
+   * no limit.
+   */
+  turnLimit: number | null;
 }
 
 /** Phases 3-4: one material, round craters, no cover. Version 1 saves. */
-export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false });
+export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false, shop: null, collapse: false, turnLimit: null });
 
 /** Phase 5a: soil, rock and reinforced ground; blast resistance and cover. */
 export const RULES_2: Rules = Object.freeze({
@@ -63,6 +75,9 @@ export const RULES_2: Rules = Object.freeze({
   wind: "random",
   arsenal: Object.freeze([STANDARD_SHELL]),
   gems: false,
+  shop: null,
+  collapse: false,
+  turnLimit: null,
 });
 
 /** Phase 5b: rules 2's ground plus outcrops near the surface, three basic weapons (Mortar, Spike, Scatter) and a gradually changing wind. */
@@ -74,23 +89,34 @@ export const RULES_3: Rules = Object.freeze({
   wind: "walk",
   arsenal: BASIC_WEAPONS,
   gems: false,
+  shop: null,
+  collapse: false,
+  turnLimit: null,
 });
 
 /** Phase 5c: rules 3 plus gem deposits, found and collected by blasting. */
 export const RULES_4: Rules = Object.freeze({ ...RULES_3, id: 4, gems: true });
 
-/** What new matches are played with. */
-export const CURRENT_RULES = RULES_4;
+/** Phase 5d: rules 4 plus a shop of fortifications bought with gems, unsupported ground crumbling, and a 60-turn limit. */
+export const RULES_5: Rules = Object.freeze({ ...RULES_4, id: 5, shop: FORTIFICATIONS, collapse: true, turnLimit: 60 });
 
-const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4 };
+/** What new matches are played with. */
+export const CURRENT_RULES = RULES_5;
+
+const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5 };
 
 export function isRulesId(v: unknown): v is RulesId {
-  return v === 1 || v === 2 || v === 3 || v === 4;
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5;
 }
 
 /** The weapon with this id in a set of rules, or undefined. */
 export function weaponIn(rules: Rules, id: string): Weapon | undefined {
   return rules.arsenal.find((w) => w.id === id);
+}
+
+/** The fortification with this id in a set of rules' shop, or undefined. */
+export function fortIn(rules: Rules, id: string): Fortification | undefined {
+  return rules.shop?.find((f) => f.id === (id as FortId));
 }
 
 export function rulesFor(id: RulesId): Rules {

@@ -261,6 +261,109 @@ export function firstHit(t: Terrain, x0: number, y0: number, x1: number, y1: num
   return null;
 }
 
+/* ---------- Support (rules 5+) ---------- */
+
+/**
+ * The largest piece of ground that can come loose. A piece bigger than this
+ * is treated as wedged in place: it also bounds the work of each check.
+ */
+export const LOOSE_LIMIT = 12000;
+
+let marks = new Uint32Array(0);
+let markCounter = 0;
+let queue = new Int32Array(0);
+const next = new Int32Array(4);
+
+/**
+ * After ground has been cut away inside `cut`: every piece of ground next
+ * to the cut that no longer connects (side by side, not corner to corner)
+ * to the field's floor crumbles away. That's how an undermined wall or
+ * bunker comes down. Returns the area that changed, and how many cells fell;
+ * adds each fallen cell to `fallen` if given.
+ */
+export function collapseLoose(t: Terrain, cut: Rect | null, limit = LOOSE_LIMIT, fallen?: Set<number>): { changed: Rect | null; cells: number } {
+  if (!cut) return { changed: null, cells: 0 };
+  const n = t.w * t.h;
+  if (marks.length !== n) {
+    marks = new Uint32Array(n);
+    markCounter = 0;
+  }
+  if (queue.length < limit + 4) queue = new Int32Array(limit + 4);
+  if (markCounter > 0xfff00000) {
+    marks.fill(0);
+    markCounter = 0;
+  }
+  const start = markCounter + 1;
+  const ground = ++markCounter; // cells known to reach the floor, this call
+  let changed: Rect | null = null;
+  let fell = 0;
+  const x0 = Math.max(0, cut.x0 - 1);
+  const x1 = Math.min(t.w - 1, cut.x1);
+  const y0 = Math.max(0, cut.y0 - 1);
+  const y1 = Math.min(t.h - 1, cut.y1);
+  const trace = (seed: number) => {
+    if (t.cells[seed] === AIR || marks[seed] >= start) return;
+    const id = ++markCounter;
+    let head = 0;
+    let tail = 0;
+    let grounded = false;
+    queue[tail++] = seed;
+    marks[seed] = id;
+    while (head < tail) {
+      const i = queue[head++];
+      const y = (i / t.w) | 0;
+      const x = i - y * t.w;
+      if (y === t.h - 1) {
+        grounded = true;
+        break;
+      }
+      next[0] = x > 0 ? i - 1 : -1;
+      next[1] = x < t.w - 1 ? i + 1 : -1;
+      next[2] = y > 0 ? i - t.w : -1;
+      next[3] = i + t.w;
+      for (const j of next) {
+        if (j < 0 || t.cells[j] === AIR) continue;
+        if (marks[j] === ground) {
+          grounded = true;
+          break;
+        }
+        if (marks[j] === id) continue;
+        if (tail >= limit) {
+          grounded = true; // too big to come loose
+          break;
+        }
+        marks[j] = id;
+        queue[tail++] = j;
+      }
+      if (grounded) break;
+    }
+    if (grounded) {
+      for (let k = 0; k < tail; k++) marks[queue[k]] = ground;
+      return;
+    }
+    for (let k = 0; k < tail; k++) {
+      const i = queue[k];
+      const y = (i / t.w) | 0;
+      const x = i - y * t.w;
+      t.cells[i] = AIR;
+      fallen?.add(i);
+      changed = unionRect(changed, { x0: x, y0: y, x1: x + 1, y1: y + 1 });
+    }
+    fell += tail;
+  };
+  for (let x = x0; x <= x1; x++) {
+    trace(y0 * t.w + x);
+    trace(y1 * t.w + x);
+  }
+  for (let y = y0; y <= y1; y++) {
+    trace(y * t.w + x0);
+    trace(y * t.w + x1);
+  }
+  // Inside the cut too: a blast can leave islands within its own crater.
+  for (let y = cut.y0; y < cut.y1; y++) for (let x = cut.x0; x < cut.x1; x++) trace(y * t.w + x);
+  return { changed, cells: fell };
+}
+
 /* ---------- Generation ---------- */
 
 export const PRESETS = ["rolling", "flats", "mountains", "valley", "cliffs", "badlands"] as const;
@@ -590,7 +693,13 @@ function spawnRise(b: Battlefield): number {
  * With `rock`, rock is added once the shape is settled (see addRock);
  * with `outcrops`, boulders near the surface too (see addOutcrops).
  */
-export function generateBattlefield(seed: number, preset: Preset | "random" = "random", w = WORLD_W, h = WORLD_H, opts: { rock?: boolean; outcrops?: boolean } = {}): Battlefield {
+/**
+ * `settle` (rules 5+, where unsupported ground crumbles): the finished field
+ * also loses any ground already cut off from its floor (the cliffs carve the
+ * odd slab free), so play never starts with a piece that a blast elsewhere
+ * could bring down.
+ */
+export function generateBattlefield(seed: number, preset: Preset | "random" = "random", w = WORLD_W, h = WORLD_H, opts: { rock?: boolean; outcrops?: boolean; settle?: boolean } = {}): Battlefield {
   const chosen = preset === "random" ? PRESETS[Math.floor(makeRng(deriveSeed(seed, 99))() * PRESETS.length)] : preset;
   let best: Battlefield | null = null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -605,5 +714,6 @@ export function generateBattlefield(seed: number, preset: Preset | "random" = "r
   }
   if (opts.rock) addRock(best!);
   if (opts.outcrops) addOutcrops(best!);
+  if (opts.settle) collapseLoose(best!.terrain, { x0: 1, y0: 1, x1: w - 1, y1: h - 1 }, LOOSE_LIMIT);
   return best!;
 }

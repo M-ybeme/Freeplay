@@ -58,7 +58,7 @@ export interface Gem {
   side: PlayerId | null;
   /** Seen by the players (never un-seen, even if the ground is built over it again). */
   revealed: boolean;
-  /** Who collected it; "lost" if the ground was destroyed by something other than a shot (the development tools). */
+  /** Who collected it; "lost" if its ground went some other way than a shot blasting it (crumbling unsupported, or the development tools). */
   taken: PlayerId | "lost" | null;
 }
 
@@ -263,6 +263,8 @@ export interface Mining {
   revealed: Gem[];
   /** Total value collected. */
   value: number;
+  /** Gems that fell away with unsupported ground (rules 5+): lost to both players. */
+  lost: Gem[];
 }
 
 /**
@@ -271,11 +273,16 @@ export interface Mining {
  * gem can be collected once only; one that's already gone stays gone
  * whatever happens to the ground after.
  */
-export function settleGems(gems: Gem[], t: Terrain, by: PlayerId | "lost"): Mining {
-  const out: Mining = { taken: [], revealed: [], value: 0 };
+export function settleGems(gems: Gem[], t: Terrain, by: PlayerId | "lost", crumbled?: ReadonlySet<number>): Mining {
+  const out: Mining = { taken: [], revealed: [], value: 0, lost: [] };
   for (const g of gems) {
     if (g.taken !== null) continue;
-    if (t.cells[g.y * t.w + g.x] === AIR) {
+    if (crumbled?.has(g.y * t.w + g.x)) {
+      // Its ground crumbled away: nobody's blast reached it, so nobody collects it.
+      g.taken = "lost";
+      g.revealed = true;
+      out.lost.push(g);
+    } else if (t.cells[g.y * t.w + g.x] === AIR) {
       g.taken = by;
       g.revealed = true;
       out.taken.push(g);

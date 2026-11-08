@@ -452,6 +452,99 @@
 }
 
 /*
+ * The shop (rules 5+). One small switch beside the weapon toggles between
+ * firing and building; building swaps the aim controls for the shop in the
+ * same space, so the field never shrinks for it. In build mode: the three
+ * fortifications, where it goes, and one button that buys the chosen one
+ * (doesn't use the turn) or, once held, builds it (does).
+ */
+.br-controls--shop {
+  grid-template-columns: auto auto minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  grid-template-areas: "mode weapon angle power fire";
+}
+
+.br-controls--build {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "mode forts place act";
+}
+
+.br-mode {
+  grid-area: mode;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05rem;
+  min-width: 3.25rem;
+  min-height: 44px;
+  padding: 0.2rem 0.3rem;
+  touch-action: manipulation;
+}
+
+.br-mode .br-weapon__icon {
+  width: 16px;
+  height: 16px;
+  color: var(--orange);
+}
+
+.br-mode .br-ctl__cap {
+  color: inherit;
+}
+
+.br-forts {
+  grid-area: forts;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.br-fort {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-width: 3.4rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 18px;
+}
+
+.br-fort__price {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  line-height: 1;
+}
+
+.br-fort__held {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  font-size: 0.6rem;
+  line-height: 1;
+}
+
+.br-ctl--place {
+  grid-area: place;
+}
+
+.br-act {
+  grid-area: act;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-width: 7.5rem;
+  min-height: 52px;
+  touch-action: manipulation;
+}
+
+.br-buy .br-player__gem {
+  width: 11px;
+  height: 14px;
+}
+
+/*
  * Narrow screens: angle and power stacked, Fire beside them filling both
  * rows. The power slider goes: dragging on the field does broad changes,
  * the buttons fine ones (hold to repeat).
@@ -523,6 +616,37 @@
 
   .br-fire {
     min-width: 0;
+    height: 100%;
+  }
+
+  /* The shop: the switch takes a third, small column; building puts the fortifications above where it goes. */
+  .br-controls--shop {
+    grid-template-columns: minmax(0, 1fr) minmax(4.25rem, 0.55fr) 3.25rem;
+    grid-template-areas:
+      "angle weapon mode"
+      "power fire fire";
+  }
+
+  .br-controls--build {
+    grid-template-columns: minmax(0, 1fr) minmax(1.5rem, 0.3fr) 3.25rem;
+    grid-template-areas:
+      "forts forts mode"
+      "place act act";
+  }
+
+  .br-forts {
+    justify-self: stretch;
+  }
+
+  .br-fort {
+    min-width: 0;
+    flex: 1;
+    padding-inline: 0.35rem;
+  }
+
+  .br-act {
+    min-width: 0;
+    min-height: 44px;
     height: 100%;
   }
 }
@@ -731,6 +855,35 @@
     min-height: 44px;
   }
 
+  .br-controls--shop {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+    grid-template-areas:
+      "mode weapon"
+      "angle angle"
+      "power power"
+      "fire fire";
+  }
+
+  .br-controls--build {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+    grid-template-areas:
+      "mode forts"
+      "place place"
+      "act act";
+  }
+
+  .br-fort {
+    min-width: 0;
+    flex: 1;
+    padding-inline: 0.25rem;
+  }
+
+  .br-act {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+
   .br__status {
     font-size: 0.75rem;
   }
@@ -809,6 +962,24 @@
   }
 
   .br-fire {
+    height: 100%;
+  }
+
+  .br-controls--shop {
+    grid-template-columns: minmax(0, 1fr) minmax(4.25rem, 0.55fr) 3.25rem;
+    grid-template-areas:
+      "angle weapon mode"
+      "power fire fire";
+  }
+
+  .br-controls--build {
+    grid-template-columns: minmax(0, 1fr) minmax(1.5rem, 0.3fr) 3.25rem;
+    grid-template-areas:
+      "forts forts mode"
+      "place act act";
+  }
+
+  .br-act {
     height: 100%;
   }
 }

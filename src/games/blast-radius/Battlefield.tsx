@@ -73,6 +73,12 @@ interface Props {
   /** Development tools: when set, the field edits the ground instead of aiming. */
   tool: Tool | null;
   onTool: (action: ToolAction) => void;
+  /**
+   * A fortification being placed (rules 5+): the cells it would fill, drawn
+   * over the field in the player's colour where it can go, or striped in
+   * orange where it can't. Replaces the aim guide while shown.
+   */
+  plan?: { cells: readonly number[]; ok: boolean } | null;
   /** Buttons either side of the minimap (the row shows only in the follow view). */
   navStart?: ReactNode;
   navEnd?: ReactNode;
@@ -437,7 +443,7 @@ export function Battlefield(props: Props) {
           popped.current = { gems, sim, ids: new Set((gems ?? []).filter((g) => g.taken !== null).map((g) => g.id)) };
         }
         for (const gem of gems ?? []) {
-          if (gem.taken === "lost" || popped.current.ids.has(gem.id) || p.world.terrain.cells[gem.y * W + gem.x] !== AIR) continue;
+          if (gem.taken === "lost" || popped.current.ids.has(gem.id) || p.world.terrain.cells[gem.y * W + gem.x] !== AIR || sim?.crumbled?.has(gem.y * W + gem.x)) continue;
           popped.current.ids.add(gem.id);
           const near = gemPops.current.find((f) => now - f.start < POP_JOIN.ms && f.gems.some((o) => Math.hypot(o.x - gem.x, o.y - gem.y) < POP_JOIN.cells));
           if (near) {
@@ -524,8 +530,25 @@ export function Battlefield(props: Props) {
         drawGem(ctx, gp.x, gp.y, gem.value, s);
       }
 
+      // A fortification being placed.
+      if (p.plan && p.active !== null) {
+        ctx.save();
+        ctx.setTransform(dpr * s, 0, 0, dpr * s, -next.x * s * dpr, -next.y * s * dpr);
+        ctx.fillStyle = p.plan.ok ? t.players[p.active] : t.orange;
+        for (const i of p.plan.cells) {
+          const y = (i / W) | 0;
+          const x = i - y * W;
+          if (x < x0 - 2 || x > x1 + 2) continue;
+          // Where it can't go: every other diagonal stripe left out, so it reads as "no" without relying on colour.
+          if (!p.plan.ok && ((x + y) >> 2) % 2 === 0) continue;
+          ctx.globalAlpha = 0.55;
+          ctx.fillRect(x, y, 1, 1);
+        }
+        ctx.restore();
+      }
+
       // The current player's last shot: where it came down, and (faintly) the guide they used.
-      const aiming = p.active !== null && p.tool === null ? p.active : null;
+      const aiming = p.active !== null && p.tool === null && !p.plan ? p.active : null;
       const lastShot = aiming !== null ? p.lastShot : null;
       if (aiming !== null && lastShot?.at) {
         const color = t.players[aiming];
