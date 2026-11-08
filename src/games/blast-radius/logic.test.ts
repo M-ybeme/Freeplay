@@ -38,7 +38,7 @@ function flatMatch(a = 300, b = 900): Match {
 
 function shoot(m: Match, angle: number, power: number) {
   const sim = runShot(fire(m, { angle, power }));
-  finishTurn(m);
+  finishTurn(m, sim);
   return sim;
 }
 
@@ -73,6 +73,20 @@ describe("turns", () => {
       { angle: 61, power: 47 },
       { angle: 118, power: 52 },
     ]);
+  });
+
+  it("remembers where each player's last shot came down", () => {
+    const m = flatMatch(300, 1100);
+    expect(m.lastShots).toEqual([null, null]);
+    const sim = shoot(m, 45, 40);
+    const ex = sim.events.find((e) => e.kind === "explode")!;
+    expect(m.lastShots[0]).toEqual({ aim: { angle: 45, power: 40 }, at: { x: (ex as { x: number }).x, y: (ex as { y: number }).y }, off: 0 });
+    expect(m.lastShots[1]).toBeNull();
+    // Player 2 sends one off the right-hand side.
+    shoot(m, 20, 100);
+    expect(m.lastShots[1]).toMatchObject({ aim: { angle: 20, power: 100 }, off: 1 });
+    // Player 1's record is untouched by Player 2's shot.
+    expect(m.lastShots[0]!.aim).toEqual({ angle: 45, power: 40 });
   });
 
   it("keeps aims in range and whole", () => {
@@ -119,7 +133,7 @@ describe("winning", () => {
     const sim = startShot(m.terrain, m.tanks, 0, { angle: 45, power: 10 }, 0);
     sim.shell = { x: 600, y: 380, vx: 0, vy: 100, owner: 0, armed: true };
     runShot(sim);
-    finishTurn(m);
+    finishTurn(m, sim);
     expect(m.winner).toBe("draw");
     expect(describeShot(sim, 0)).toMatch(/Player 1 and Player 2 destroyed!/);
   });
@@ -202,6 +216,25 @@ describe("saving", () => {
     expect(r.tanks).toEqual(m.tanks);
     expect([r.turn, r.turnNumber, r.wind, r.winner]).toEqual([m.turn, m.turnNumber, m.wind, m.winner]);
     expect(r.aims).toEqual(m.aims);
+    expect(r.lastShots).toEqual(m.lastShots);
+  });
+
+  it("loads saves written before last shots were tracked, and rebuilds them", () => {
+    // Exactly what Phase 3 wrote: seed, preset choice and the log; nothing about last shots.
+    const old: unknown = JSON.parse('{"version":1,"seed":31,"choice":"rolling","log":[{"kind":"shot","angle":50,"power":70},{"kind":"shot","angle":128,"power":66},{"kind":"shot","angle":48,"power":72}]}');
+    expect(isSavedMatch(old)).toBe(true);
+    const r = restore(old as Parameters<typeof restore>[0]);
+    // Rebuilt by replaying: Player 1 shot last at 48/72, Player 2 at 128/66.
+    expect(r.lastShots[0]?.aim).toEqual({ angle: 48, power: 72 });
+    expect(r.lastShots[1]?.aim).toEqual({ angle: 128, power: 66 });
+    // And the same as playing those shots live.
+    const live = newMatch(31, "rolling");
+    shoot(live, 50, 70);
+    shoot(live, 128, 66);
+    shoot(live, 48, 72);
+    expect(r.lastShots).toEqual(live.lastShots);
+    // A save with no shots yet has no last shots.
+    expect(restore({ version: 1, seed: 31, choice: "rolling", log: [] }).lastShots).toEqual([null, null]);
   });
 
   it("rejects anything that isn't a saved match", () => {

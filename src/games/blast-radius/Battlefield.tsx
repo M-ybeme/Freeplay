@@ -1,8 +1,10 @@
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { dragAim, guideLength, roundAim, type DragAim } from "./aiming";
 import { approach, fitCamera, followCamera, prefersFollow, toScreen, toWorld, visibleSpan, type Camera, type Viewport } from "./camera";
+import type { LastShot } from "./logic";
 import { hexToRgb, paintTerrain, type TerrainPalette } from "./paint";
 import type { Aim, ShotSim } from "./shot";
-import { DOME_R, HULL_H, TANK_H, TANK_W, angleTowards, muzzle, turretPivot, type PlayerId, type Tank } from "./tanks";
+import { DOME_R, HULL_H, TANK_H, TANK_W, muzzle, turretPivot, type PlayerId, type Tank } from "./tanks";
 import type { Rect, Terrain } from "./terrain";
 
 /*
@@ -13,10 +15,14 @@ import type { Rect, Terrain } from "./terrain";
  * names, health bars and the turn marker are drawn at a fixed screen
  * size so they stay readable when the tanks are small.
  *
- * Input on the field: in play, press and drag to aim the current
- * player's barrel at the pointer. With the development tools on, it
- * blasts, tunnels or adds ground instead. Upright phones get a minimap
- * strip for looking around, so looking never fights with aiming.
+ * Input on the field: in play, drag anywhere to move the end of the aim
+ * guide (see aiming.ts): along the barrel for power, across it to turn.
+ * With the development tools on, it blasts, tunnels or adds ground
+ * instead. Upright phones get a minimap strip for looking around, so
+ * looking never fights with aiming.
+ *
+ * Feedback on the current player's last shot: a faint copy of the guide
+ * they used and a marker where it came down. No trajectory is drawn.
  */
 
 export type Tool = "small" | "medium" | "large" | "tunnel" | "dirt";
@@ -44,7 +50,9 @@ interface Props {
   /** Whose turn it is to aim, or null while a shot plays or the match is over. */
   active: PlayerId | null;
   aim: Aim;
-  onAim: (angle: number) => void;
+  onAim: (aim: Aim) => void;
+  /** The current player's previous shot, if they've had one. */
+  lastShot: LastShot | null;
   /** The column the follow view should centre on; `focusKey` changing re-applies it. */
   focusX: number;
   focusKey: number | string;
@@ -58,6 +66,9 @@ interface Props {
   /** Development tools: when set, the field edits the ground instead of aiming. */
   tool: Tool | null;
   onTool: (action: ToolAction) => void;
+  /** Buttons either side of the minimap (the row shows only in the follow view). */
+  navStart?: ReactNode;
+  navEnd?: ReactNode;
 }
 
 const CAMERA_EASE = 7;
@@ -216,6 +227,72 @@ function drawPointer(ctx: CanvasRenderingContext2D, vp: Viewport, side: -1 | 1, 
   ctx.fillText(name, x - side * 16, cy);
 }
 
+/** The dashed aim guide out of the barrel; its length shows the power. Returns its far end. */
+function drawGuide(ctx: CanvasRenderingContext2D, cam: Camera, tank: Tank, aim: Aim, color: string, alpha: number): { x: number; y: number } {
+  const m = toScreen(cam, muzzle(tank, aim.angle).x, muzzle(tank, aim.angle).y);
+  const a = (aim.angle * Math.PI) / 180;
+  const len = guideLength(aim.power);
+  const end = { x: m.x + Math.cos(a) * len, y: m.y - Math.sin(a) * len };
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([3, 4]);
+  ctx.beginPath();
+  ctx.moveTo(m.x, m.y);
+  ctx.lineTo(end.x, end.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  return end;
+}
+
+/** Where the player's last shot came down: a small cross in a ring. */
+function drawImpactMarker(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, 6, 0, Math.PI * 2);
+  ctx.moveTo(x - 3.5, y - 3.5);
+  ctx.lineTo(x + 3.5, y + 3.5);
+  ctx.moveTo(x + 3.5, y - 3.5);
+  ctx.lineTo(x - 3.5, y + 3.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** The last shot flew off this side: a double chevron pointing out. */
+function drawOffMarker(ctx: CanvasRenderingContext2D, x: number, y: number, side: -1 | 1, color: string): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 2;
+  for (const o of [-3, 3]) {
+    ctx.beginPath();
+    ctx.moveTo(x + o - side * 4, y - 6);
+    ctx.lineTo(x + o + side * 2, y);
+    ctx.lineTo(x + o - side * 4, y + 6);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** While dragging: the aim, next to the guide's end (the finger is usually somewhere else). */
+function drawReadout(ctx: CanvasRenderingContext2D, x: number, y: number, aim: Aim, color: string, w: number, h: number): void {
+  const text = `${aim.angle <= 90 ? aim.angle : 180 - aim.angle}°  ${aim.power}`;
+  ctx.font = "700 11px Orbitron, 'Segoe UI', sans-serif";
+  const tw = ctx.measureText(text).width + 10;
+  const bx = Math.min(w - tw - 2, Math.max(2, x - tw / 2));
+  const by = Math.min(h - 20, Math.max(2, y - 26));
+  ctx.fillStyle = "rgba(8, 6, 18, 0.8)";
+  ctx.fillRect(bx, by, tw, 17);
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, bx + 5, by + 9);
+}
+
 export function Battlefield(props: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -230,7 +307,8 @@ export function Battlefield(props: Props) {
   const needsDraw = useRef(true);
   const follow = useRef(false);
   const miniDrag = useRef(false);
-  const aiming = useRef(false);
+  /** The drag under way: which pointer, where it was last, and the aim with fractions kept. */
+  const drag = useRef<{ id: number; x: number; y: number; aim: DragAim } | null>(null);
   const tunnel = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   // Effects, driven by the events of the shot playing now.
   const seen = useRef<{ sim: ShotSim | null; count: number }>({ sim: null, count: 0 });
@@ -356,22 +434,27 @@ export function Battlefield(props: Props) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const [x0, x1] = visibleSpan(next, vp);
 
-      // Aim guide: a dashed line out of the barrel, longer with more power. Not the path.
-      if (p.active !== null && p.tool === null) {
-        const tank = p.world.tanks[p.active];
-        const m = toScreen(next, muzzle(tank, p.aim.angle).x, muzzle(tank, p.aim.angle).y);
-        const a = (p.aim.angle * Math.PI) / 180;
-        const len = 14 + p.aim.power * 0.7;
-        ctx.strokeStyle = t.players[p.active];
-        ctx.globalAlpha = 0.85;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([3, 4]);
-        ctx.beginPath();
-        ctx.moveTo(m.x, m.y);
-        ctx.lineTo(m.x + Math.cos(a) * len, m.y - Math.sin(a) * len);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
+      // The current player's last shot: where it came down, and (faintly) the guide they used.
+      const aiming = p.active !== null && p.tool === null ? p.active : null;
+      const lastShot = aiming !== null ? p.lastShot : null;
+      if (aiming !== null && lastShot?.at) {
+        const color = t.players[aiming];
+        const at = toScreen(next, lastShot.at.x, lastShot.at.y);
+        if (lastShot.off !== 0) {
+          // It flew off the field: a marker on that edge of the field (or of the view, if nearer).
+          const edge = toScreen(next, lastShot.off < 0 ? 0 : W, 0).x;
+          const x = Math.min(w - 10, Math.max(10, edge - lastShot.off * 10));
+          drawOffMarker(ctx, x, Math.min(h - 14, Math.max(14, at.y)), lastShot.off, color);
+        } else if (at.x >= -8 && at.x <= w + 8) drawImpactMarker(ctx, at.x, at.y, color);
+      }
+      if (aiming !== null) {
+        const tank = p.world.tanks[aiming];
+        if (lastShot && (lastShot.aim.angle !== p.aim.angle || lastShot.aim.power !== p.aim.power)) {
+          drawGuide(ctx, next, tank, lastShot.aim, t.players[aiming], 0.3);
+        }
+        // Aim guide: a dashed line out of the barrel, longer with more power. Not the path.
+        const tip = drawGuide(ctx, next, tank, p.aim, t.players[aiming], 0.9);
+        if (drag.current) drawReadout(ctx, tip.x, tip.y, p.aim, t.text, w, h);
       }
 
       for (const tank of p.world.tanks) {
@@ -403,6 +486,16 @@ export function Battlefield(props: Props) {
       }
       if (sim?.shell) {
         const sp = toScreen(next, sim.shell.x, sim.shell.y);
+        // Above the top of the view: a marker on the top edge, so it's never lost.
+        if (sp.y < 0 && sp.x > -4 && sp.x < w + 4) {
+          ctx.fillStyle = t.orange;
+          ctx.beginPath();
+          ctx.moveTo(sp.x, 3);
+          ctx.lineTo(sp.x - 6, 12);
+          ctx.lineTo(sp.x + 6, 12);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.fillStyle = "#fff6e0";
         ctx.shadowColor = t.orange;
         ctx.shadowBlur = 10;
@@ -487,13 +580,28 @@ export function Battlefield(props: Props) {
       g.strokeStyle = t.text;
       g.lineWidth = 1.5 * dpr;
       g.strokeRect((Math.max(0, a) / W) * mw + dpr, dpr, ((Math.min(W, b) - Math.max(0, a)) / W) * mw - 2 * dpr, mh - 2 * dpr);
-      for (const tank of propsRef.current.world.tanks) {
+      const p = propsRef.current;
+      for (const tank of p.world.tanks) {
         g.fillStyle = t.players[tank.id];
         g.beginPath();
         g.arc((tank.x / W) * mw, (Math.min(H, tank.y) / H) * mh - 3 * dpr, 4 * dpr, 0, Math.PI * 2);
         g.fill();
       }
-      const shell = propsRef.current.getSim()?.shell;
+      const last = p.active !== null && p.tool === null ? p.lastShot : null;
+      if (p.active !== null && last?.at) {
+        const mx = (Math.min(W, Math.max(0, last.at.x)) / W) * mw;
+        const my = (Math.min(H, Math.max(0, last.at.y)) / H) * mh;
+        const k = 3 * dpr;
+        g.strokeStyle = t.players[p.active];
+        g.lineWidth = 1.5 * dpr;
+        g.beginPath();
+        g.moveTo(mx - k, my - k);
+        g.lineTo(mx + k, my + k);
+        g.moveTo(mx + k, my - k);
+        g.lineTo(mx - k, my + k);
+        g.stroke();
+      }
+      const shell = p.getSim()?.shell;
       if (shell) {
         g.fillStyle = t.orange;
         g.fillRect((shell.x / W) * mw - 2 * dpr, Math.max(0, (shell.y / H) * mh) - 2 * dpr, 4 * dpr, 4 * dpr);
@@ -512,22 +620,17 @@ export function Battlefield(props: Props) {
     return toWorld(view, e.clientX - box.left, e.clientY - box.top);
   };
 
-  const aimAt = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (props.active === null) return;
-    const p = worldPoint(e);
-    props.onAim(angleTowards(props.world.tanks[props.active], p.x, p.y));
-  };
-
   const onDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    const p = worldPoint(e);
     if (props.tool === null) {
-      if (props.active === null) return;
+      // One finger aims; a second one is ignored rather than fighting the first.
+      if (props.active === null || drag.current || (e.pointerType === "mouse" && e.button !== 0)) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      aiming.current = true;
-      aimAt(e);
+      drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, aim: { ...props.aim } };
+      needsDraw.current = true;
       return;
     }
     if (props.active === null) return; // edits wait for the shot to finish
+    const p = worldPoint(e);
     if (props.tool === "tunnel") {
       e.currentTarget.setPointerCapture(e.pointerId);
       tunnel.current = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
@@ -537,8 +640,18 @@ export function Battlefield(props: Props) {
   };
 
   const onMove = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (aiming.current) {
-      aimAt(e);
+    const d = drag.current;
+    if (d) {
+      if (e.pointerId !== d.id) return;
+      if (props.active === null) {
+        drag.current = null;
+        return;
+      }
+      d.aim = dragAim(d.aim, e.clientX - d.x, e.clientY - d.y);
+      d.x = e.clientX;
+      d.y = e.clientY;
+      const next = roundAim(d.aim);
+      if (next.angle !== props.aim.angle || next.power !== props.aim.power) props.onAim(next);
       return;
     }
     if (!tunnel.current) return;
@@ -547,8 +660,9 @@ export function Battlefield(props: Props) {
     needsDraw.current = true;
   };
 
-  const onUp = () => {
-    aiming.current = false;
+  const onUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (drag.current && e.pointerId !== drag.current.id) return;
+    drag.current = null;
     const t = tunnel.current;
     tunnel.current = null;
     needsDraw.current = true;
@@ -564,7 +678,7 @@ export function Battlefield(props: Props) {
     props.onPan();
   };
 
-  /* ---------- Minimap: drag to look around ---------- */
+  /* ---------- Minimap: tap or drag to look around ---------- */
 
   const miniFocus = (e: PointerEvent<HTMLCanvasElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -583,7 +697,7 @@ export function Battlefield(props: Props) {
           aria-label={
             props.tool
               ? "Battlefield. Development tools are on: tap the ground to change it."
-              : "Battlefield. Press and drag to aim the barrel; arrow keys aim and set power, Space fires."
+              : "Battlefield. Drag to aim: along the barrel for power, across it to turn. Arrow keys aim and set power, Space fires."
           }
           onPointerDown={onDown}
           onPointerMove={onMove}
@@ -592,20 +706,24 @@ export function Battlefield(props: Props) {
           onKeyDown={onKey}
         />
       </div>
-      <canvas
-        ref={mini}
-        className="br-field__minimap"
-        role="img"
-        aria-label="Overview of the whole battlefield. Drag to look around."
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          miniDrag.current = true;
-          miniFocus(e);
-        }}
-        onPointerMove={(e) => miniDrag.current && miniFocus(e)}
-        onPointerUp={() => (miniDrag.current = false)}
-        onPointerCancel={() => (miniDrag.current = false)}
-      />
+      <div className="br-field__nav">
+        {props.navStart}
+        <canvas
+          ref={mini}
+          className="br-field__minimap"
+          role="img"
+          aria-label="Overview of the whole battlefield. Tap or drag to look around."
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            miniDrag.current = true;
+            miniFocus(e);
+          }}
+          onPointerMove={(e) => miniDrag.current && miniFocus(e)}
+          onPointerUp={() => (miniDrag.current = false)}
+          onPointerCancel={() => (miniDrag.current = false)}
+        />
+        {props.navEnd}
+      </div>
     </div>
   );
 }

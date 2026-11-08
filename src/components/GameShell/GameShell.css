@@ -317,3 +317,44 @@
     animation: none;
   }
 }
+
+/*
+ * Landscape screens that are short on height (a phone on its side, a
+ * laptop window): the marquee, deck and padding slim down so the screen
+ * keeps most of the height. On a 375px-tall phone the chrome took about
+ * 250px; slimmed, about 130px.
+ *
+ * It isn't a switch at one height: that made the game area *shrink* as a
+ * window grew past it. Each size eases from its slim value at 380px tall
+ * to its usual one at 660px, so the space a game gets only ever grows
+ * with the window. At 660px and taller, and in portrait, nothing changes.
+ * (Each line: slim + (height - 380px) x (usual - slim) / 280px, clamped.)
+ * EXIT stays a 44px target throughout.
+ */
+@media (orientation: landscape) and (min-width: 480px) {
+  .game-shell__marquee {
+    min-height: clamp(0px, calc((100vh - 380px) * 0.2), 3.5rem);
+    padding-block: clamp(0.3rem, calc(0.3rem + (100vh - 380px) * 0.01714), 0.6rem);
+  }
+
+  .game-shell__title {
+    font-size: clamp(1rem, calc(1rem + (100vh - 380px) * 0.03429), 1.6rem);
+  }
+
+  .game-shell__content {
+    padding: clamp(0.4rem, calc(0.4rem + (100vh - 380px) * 0.04857), 1.25rem)
+      clamp(0.75rem, calc(0.75rem + (100vh - 380px) * 0.01429), 1rem)
+      clamp(0.5rem, calc(0.5rem + (100vh - 380px) * 0.05714), 1.5rem);
+  }
+
+  .game-shell__panel {
+    --bezel: clamp(6px, calc(6px + (100vh - 380px) * 0.01429), 10px);
+    --pad-top: clamp(0.75rem, calc(0.75rem + (100vh - 380px) * 0.08571), 2.25rem);
+    --pad-bottom: clamp(0.75rem, calc(0.75rem + (100vh - 380px) * 0.07143), 2rem);
+  }
+
+  .game-shell__deck {
+    padding-top: clamp(0.25rem, calc(0.25rem + (100vh - 380px) * 0.01429), 0.5rem);
+    padding-bottom: max(clamp(0.25rem, calc(0.25rem + (100vh - 380px) * 0.01429), 0.5rem), env(safe-area-inset-bottom));
+  }
+}

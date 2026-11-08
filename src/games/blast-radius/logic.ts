@@ -28,6 +28,20 @@ export type TerrainEdit =
 
 export type LogEntry = { kind: "shot"; angle: number; power: number } | { kind: "edit"; edit: TerrainEdit };
 
+/**
+ * What a player's last shot did, shown on their next turn so a miss tells
+ * them something: the aim they used and where the shell came down (or
+ * which side it left the field by). Not where it would land now: the wind
+ * and the ground will have changed.
+ */
+export interface LastShot {
+  aim: Aim;
+  /** Where it exploded, or where it was last seen if it flew off the field; null if it never came down. */
+  at: { x: number; y: number } | null;
+  /** Which side it left the field by: -1 left, 1 right, 0 it didn't. */
+  off: -1 | 0 | 1;
+}
+
 export interface Match {
   seed: number;
   choice: PresetChoice;
@@ -41,6 +55,8 @@ export interface Match {
   wind: number;
   /** Each player's last aim, so their next turn starts from it. */
   aims: [Aim, Aim];
+  /** Each player's last shot, for feedback on their next turn. */
+  lastShots: [LastShot | null, LastShot | null];
   winner: Winner;
   log: LogEntry[];
 }
@@ -65,6 +81,7 @@ export function newMatch(seed: number, choice: PresetChoice = "random"): Match {
     turnNumber: 0,
     wind: windFor(seed, 0),
     aims: [{ ...DEFAULT_AIMS[0] }, { ...DEFAULT_AIMS[1] }],
+    lastShots: [null, null],
     winner: null,
     log: [],
   };
@@ -88,8 +105,18 @@ export function fire(match: Match, aim: Aim): ShotSim {
   return startShot(match.terrain, match.tanks, match.turn, a, match.wind);
 }
 
-/** After a shot has finished: decide the match, or pass the turn and change the wind. */
-export function finishTurn(match: Match): void {
+/** Where a finished shot came down, for the shooter's next turn. */
+export function lastShotOf(sim: ShotSim, aim: Aim): LastShot {
+  const explode = sim.events.find((e) => e.kind === "explode");
+  if (explode) return { aim: { ...aim }, at: { x: explode.x, y: explode.y }, off: 0 };
+  const leave = sim.events.find((e) => e.kind === "leave");
+  if (leave) return { aim: { ...aim }, at: { x: leave.x, y: leave.y }, off: leave.x < sim.terrain.w / 2 ? -1 : 1 };
+  return { aim: { ...aim }, at: null, off: 0 };
+}
+
+/** After a shot has finished: note what it did, then decide the match, or pass the turn and change the wind. */
+export function finishTurn(match: Match, sim: ShotSim): void {
+  match.lastShots[match.turn] = lastShotOf(sim, match.aims[match.turn]);
   match.winner = winnerOf(match.tanks);
   if (match.winner !== null) return;
   match.turn = match.turn === 0 ? 1 : 0;
@@ -185,8 +212,8 @@ export function restore(saved: SavedMatch): Match {
   for (const entry of saved.log) {
     if (match.winner !== null) break;
     if (entry.kind === "shot") {
-      runShot(fire(match, { angle: entry.angle, power: entry.power }));
-      finishTurn(match);
+      const sim = runShot(fire(match, { angle: entry.angle, power: entry.power }));
+      finishTurn(match, sim);
     } else {
       const sim = applyEdit(match, entry.edit);
       if (sim) runShot(sim);

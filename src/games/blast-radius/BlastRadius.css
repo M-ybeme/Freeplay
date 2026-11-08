@@ -1,14 +1,38 @@
 /*
- * Blast Radius: a night battlefield drawn on a canvas. Wide screens see
- * the whole field; upright phones see its full height zoomed in, with a
- * minimap strip below for looking around without touching the field.
+ * Blast Radius: a night battlefield drawn on a canvas. The play area
+ * (players, field, controls, status) is sized to the screen so nothing
+ * scrolls mid-game; the new-match settings sit below it.
+ *
+ * Three shapes:
+ *  - wide screens: the whole field at 2:1, the controls in one row below;
+ *  - upright screens: the field fills whatever height the controls leave,
+ *    zoomed in with the camera following, and a minimap row for looking
+ *    around; Fire beside the angle and power rows;
+ *  - short landscape (a phone on its side): the field takes the full
+ *    height on the left, everything else in a column on the right.
  */
 .br {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
-  gap: 0.5rem;
+  gap: 0.75rem;
+}
+
+.br__play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.br__side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
 }
 
 /* ---------- Players ---------- */
@@ -17,17 +41,28 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-areas: "p1 wind p2";
-  gap: 0.5rem;
+  gap: 0.4rem;
   width: 100%;
   max-width: 40rem;
 }
 
+.br-player {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+}
+
 .br-player--p1 {
   grid-area: p1;
+  border-color: rgba(0, 217, 255, 0.55);
 }
 
 .br-player--p2 {
   grid-area: p2;
+  border-color: rgba(255, 43, 214, 0.55);
 }
 
 .br-player--turn.br-player--p1 {
@@ -40,6 +75,17 @@
   box-shadow: 0 0 12px rgba(255, 43, 214, 0.45);
 }
 
+.br-player__name {
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.br-player__short {
+  display: none;
+}
+
 .br-player__turn {
   color: var(--text);
 }
@@ -48,50 +94,18 @@
   opacity: 0.55;
 }
 
-.br-wind {
-  grid-area: wind;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 4.75rem;
-  padding: 0.35rem 0.5rem;
-}
-
-.br-wind__value {
-  font-family: var(--font-display);
-  font-size: 0.9rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.br-player {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-  padding: 0.35rem 0.6rem;
-}
-
-.br-player--p1 {
-  border-color: rgba(0, 217, 255, 0.55);
-}
-
-.br-player--p2 {
-  border-color: rgba(255, 43, 214, 0.55);
-}
-
 .br-player__health {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
 }
 
 .br-player__bar {
   flex: 1;
+  min-width: 1.5rem;
   height: 6px;
   overflow: hidden;
-  background: var(--void);
+  background: var(--surface-2);
   border-radius: 3px;
 }
 
@@ -110,11 +124,45 @@
 }
 
 .br-player__hp {
-  min-width: 2ch;
+  min-width: 3ch;
   font-family: var(--font-display);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   font-weight: 700;
   text-align: right;
+}
+
+.br-wind {
+  grid-area: wind;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 4.25rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.br-wind__value {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Narrow: "P1 · turn" instead of "Player 1 · turn", so it never wraps. */
+@container screen (max-width: 520px) {
+  .br-player__long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .br-player__short {
+    display: inline;
+  }
 }
 
 /* ---------- Battlefield ---------- */
@@ -127,14 +175,12 @@
 }
 
 /*
- * The field keeps the world's 2:1 shape and as much width as the height
- * allows with the players and status in view. On short screens (a phone
- * held sideways) it takes most of the height instead and the panel
- * below scrolls.
+ * Wide screens: the world's 2:1 shape, as wide as the height allows with
+ * the players, controls and status (about 9rem together) in view.
  */
 .br-field__view {
   position: relative;
-  width: min(100%, max(calc((var(--play-h, 100vh) - 13rem) * 2), calc(var(--play-h, 100vh) * 1.6)));
+  width: min(100%, calc((var(--play-h, 100vh) - var(--br-chrome, 9rem)) * 2));
   aspect-ratio: 2 / 1;
   margin-inline: auto;
   overflow: hidden;
@@ -148,6 +194,9 @@
   width: 100%;
   height: 100%;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
 }
 
@@ -160,26 +209,83 @@
   outline-offset: -3px;
 }
 
-.br-field__minimap {
+.br-field__canvas--edit {
+  cursor: cell;
+}
+
+/* Minimap and the look buttons: only in the follow view (see .br--follow). */
+.br-field__nav {
   display: none;
+  align-items: stretch;
+  gap: 0.35rem;
   width: 100%;
   height: 44px;
+}
+
+.br-field__minimap {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   border: 1px solid var(--surface-2);
   border-radius: 8px;
   touch-action: none;
   cursor: ew-resize;
 }
 
-.br-field__canvas--edit {
-  cursor: cell;
+.br--follow .br-field__nav {
+  display: flex;
 }
 
-/* Upright screens: a taller field (the camera follows), plus the minimap. */
+.br-look {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 0.72rem;
+  touch-action: manipulation;
+}
+
+.br-look--p1 {
+  color: var(--laser-blue);
+}
+
+.br-look--p2 {
+  color: var(--hot-pink);
+}
+
+.br-look[aria-pressed="true"] {
+  color: var(--void);
+  background: var(--text);
+}
+
+/*
+ * Upright screens: the play area fills the screen's height and the field
+ * takes whatever the rest leaves (the camera then follows, zoomed in).
+ */
 @container screen (max-aspect-ratio: 1/1) {
+  .br__play {
+    min-height: var(--play-h, 100vh);
+  }
+
+  /* Grows into spare height, but never shrinks under the field's minimum plus the minimap row. */
+  .br-field {
+    flex: 1 0 auto;
+  }
+
   .br-field__view {
+    flex: 1 1 0;
     width: 100%;
+    min-height: 200px;
+    max-height: 640px;
     aspect-ratio: auto;
-    height: clamp(220px, calc(var(--play-h, 100vh) - 24rem), 600px);
+  }
+}
+
+/* Very short upright screens (an old 320x568 phone): a smaller minimum, so Fire stays in view. */
+@container screen (max-aspect-ratio: 1/1) and (max-height: 500px) {
+  .br-field__view {
+    min-height: 150px;
   }
 }
 
@@ -187,39 +293,55 @@
 
 .br-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
-  align-items: end;
-  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  grid-template-areas: "angle power fire";
+  align-items: center;
+  gap: 0.5rem;
   width: 100%;
-  max-width: 44rem;
+  max-width: 46rem;
 }
 
 .br-ctl {
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  align-items: center;
+  gap: 0.35rem;
   min-width: 0;
 }
 
-.br-ctl__row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
+.br-ctl--angle {
+  grid-area: angle;
+}
+
+.br-ctl--power {
+  grid-area: power;
 }
 
 .br-ctl__value {
   flex: 1;
-  min-width: 4.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 4rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.br-ctl__value output {
   font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 700;
-  text-align: center;
-  white-space: nowrap;
+}
+
+.br-ctl__cap {
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .br-ctl__value--power {
   flex: none;
-  min-width: 2.5rem;
+  min-width: 3rem;
 }
 
 .br-nudge {
@@ -245,10 +367,12 @@
 }
 
 .br-fire {
+  grid-area: fire;
   min-width: 7.5rem;
   min-height: 52px;
   font-size: 1.05rem;
   letter-spacing: 0.12em;
+  touch-action: manipulation;
 }
 
 .br-controls--p1 .br-fire:not(:disabled) {
@@ -263,15 +387,62 @@
   color: var(--void);
 }
 
-/* Narrow screens: angle and power on their own rows, Fire full width. */
+/*
+ * Narrow screens: angle and power stacked, Fire beside them filling both
+ * rows. The power slider goes: dragging on the field does broad changes,
+ * the buttons fine ones (hold to repeat).
+ */
 @container screen (max-width: 620px) {
+  /* Two rows of controls: the field leaves a little more height for them. */
+  .br {
+    --br-chrome: 12rem;
+  }
+
   .br-controls {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.6fr);
+    grid-template-areas:
+      "angle fire"
+      "power fire";
+    gap: 0.4rem 0.5rem;
+  }
+
+  .br-ctl {
+    gap: 0.25rem;
+  }
+
+  .br-ctl__value {
+    min-width: 0;
+  }
+
+  .br-power {
+    display: none;
+  }
+
+  .br-ctl__value--power {
+    flex: 1;
   }
 
   .br-fire {
-    width: 100%;
+    min-width: 0;
+    height: 100%;
   }
+}
+
+/* ---------- Status ---------- */
+
+/* Always two lines tall, so a long message never resizes the field mid-turn. */
+.br__status {
+  display: -webkit-box;
+  height: 2.6em;
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  color: var(--muted);
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* ---------- Match over ---------- */
@@ -317,6 +488,185 @@
   color: var(--hot-pink);
 }
 
+/* ---------- Short landscape: field left, everything else on the right ---------- */
+
+/*
+ * When it applies: landscape screens up to 760px tall. Up to there,
+ * putting the controls beside the field gives a field
+ * at least as big as putting them below it; around 760px the two meet,
+ * so switching there doesn't make the field jump. (1024x768 and taller
+ * keep the controls below.)
+ */
+@media (orientation: landscape) and (max-height: 760px) {
+  .br__play {
+    display: grid;
+    grid-template-columns: auto minmax(11.5rem, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "field hud"
+      "field side"
+      "field status";
+    align-items: start;
+    gap: 0.4rem 0.6rem;
+  }
+
+  .br__hud {
+    grid-area: hud;
+  }
+
+  .br__status {
+    grid-area: status;
+    width: 100%;
+  }
+
+  .br-field {
+    grid-area: field;
+    width: auto;
+  }
+
+  .br-field__view {
+    width: min(calc(var(--play-h, 100vh) * 2), calc(var(--play-w, 100vw) - 12.1rem));
+    min-width: 0;
+  }
+
+  .br__side {
+    grid-area: side;
+    gap: 0.4rem;
+  }
+
+  .br-player__long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .br-player__short {
+    display: inline;
+  }
+
+  .br-player,
+  .br-wind {
+    padding: 0.25rem 0.4rem;
+  }
+
+  /*
+   * A narrow column: each player tile is name over health, like the wind
+   * tile (the field's own labels carry health bars). The turn shows as a
+   * marker; "turn" stays in the text for screen readers.
+   */
+  .br-player {
+    align-items: center;
+  }
+
+  .br-player__bar {
+    display: none;
+  }
+
+  .br-player__hp {
+    min-width: 0;
+    text-align: center;
+  }
+
+  .br-player__turn {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .br-player--turn .br-player__name::before {
+    content: "▶ " / "";
+    color: var(--text);
+  }
+
+  .br-wind {
+    min-width: 3.5rem;
+  }
+
+  /* The column is narrow, but there's height to spare: angle, power, Fire, one per row. */
+  .br-controls {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "angle"
+      "power"
+      "fire";
+    gap: 0.35rem;
+  }
+
+  .br-ctl {
+    gap: 0.25rem;
+  }
+
+  .br-power {
+    display: none;
+  }
+
+  .br-ctl__value {
+    min-width: 0;
+  }
+
+  .br-ctl__value--power {
+    flex: 1;
+  }
+
+  .br-fire {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .br__status {
+    font-size: 0.75rem;
+  }
+
+  .br-over {
+    padding: 0.5rem;
+  }
+
+  .br-over__title {
+    font-size: 1.1rem;
+  }
+}
+
+/*
+ * Very short (a small phone on its side, under 370px tall): there isn't
+ * height for angle, power and Fire stacked plus the status. So the status
+ * goes under the field (the field gives up that much height) and Fire
+ * stands beside angle and power, in a wider column. Every control stays
+ * 44px.
+ */
+@media (orientation: landscape) and (max-height: 370px) {
+  .br__play {
+    grid-template-columns: auto minmax(15rem, 1fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      "field hud"
+      "field side"
+      "status side";
+  }
+
+  .br-field__view {
+    width: min(calc((var(--play-h, 100vh) - 2.4rem) * 2), calc(var(--play-w, 100vw) - 15.6rem));
+  }
+
+  .br-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.6fr);
+    grid-template-areas:
+      "angle fire"
+      "power fire";
+    gap: 0.35rem;
+  }
+
+  .br-fire {
+    height: 100%;
+  }
+}
+
 /* ---------- New match ---------- */
 
 .br-settings {
@@ -332,31 +682,6 @@
   margin: 0;
   font-size: 0.8rem;
   color: var(--muted);
-}
-
-.br--follow .br-field__minimap {
-  display: block;
-}
-
-.br__look {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.4rem;
-  width: 100%;
-}
-
-.br__look .fp-btn {
-  min-height: 44px;
-  padding-inline: 0.3rem;
-  font-size: 0.7rem;
-}
-
-.br__status {
-  min-height: 1.3em;
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-  text-align: center;
 }
 
 /* ---------- Development tools (dev builds only) ---------- */

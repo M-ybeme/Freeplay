@@ -55,7 +55,11 @@ function loadSaved(): Match | null {
 }
 
 function turnText(m: Match): string {
-  return `${NAMES[m.turn]} to fire.`;
+  const last = m.lastShots[m.turn];
+  if (!last) return `${NAMES[m.turn]} to fire.`;
+  const a = last.aim.angle;
+  const angle = a === 90 ? "90°" : a < 90 ? `${a}° right` : `${180 - a}° left`;
+  return `${NAMES[m.turn]} to fire. Last shot: ${angle}, power ${last.aim.power}${last.off ? ", off the field" : ""}.`;
 }
 
 function endText(m: Match): string {
@@ -133,7 +137,7 @@ export function useBlastRadius() {
         bump();
         return;
       }
-      finishTurn(match);
+      finishTurn(match, live.sim);
       writeJSON(MATCH_KEY, saveOf(match));
       setMessage(describeShot(live.sim, live.shooter) || "Missed.");
       setPhase("pause");

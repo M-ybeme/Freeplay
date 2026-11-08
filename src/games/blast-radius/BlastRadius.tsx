@@ -8,10 +8,12 @@ import { useBlastRadius } from "./useBlastRadius";
 import "./BlastRadius.css";
 
 /*
- * Phase 3 screen: two players on one device. Each turn: aim (drag on the
- * field, or the buttons and keys), set the power, Fire. The development
- * tools from Phase 2 are still here in development builds, behind a
- * switch, and never appear in a production build.
+ * Two players on one device. Each turn: aim (drag on the field, or the
+ * buttons and keys), then Fire. The play area (players, field, controls,
+ * status) is sized to the screen so nothing scrolls while playing; the
+ * new-match settings sit below it. The development tools from Phase 2
+ * are still here in development builds, behind a switch, and never
+ * appear in a production build.
  */
 
 const DEV = import.meta.env.DEV;
@@ -24,6 +26,7 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "dirt", label: "Add dirt", hint: "Tap to drop a mound of new ground." },
 ];
 const RADII = { small: 16, medium: 30, large: 55, tunnel: 9, dirt: 28 } as const;
+const SHORT = ["P1", "P2"] as const;
 
 /** Elevation above the horizon and which way the barrel points. */
 function angleText(angle: number): string {
@@ -79,6 +82,15 @@ function HoldButton({ label, onStep, disabled, children }: { label: string; onSt
   );
 }
 
+/** Four corners: "show the whole field". */
+function WholeFieldIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+      <path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5" fill="none" stroke="currentColor" strokeWidth="2" />
+    </svg>
+  );
+}
+
 export function BlastRadius() {
   const g = useBlastRadius();
   const m = g.match;
@@ -91,7 +103,7 @@ export function BlastRadius() {
   const aiming = g.phase === "aim";
   const active = aiming ? m.turn : null;
 
-  // The view follows the turn; "View P1/P2" overrides it until the next turn.
+  // The view follows the turn; "P1"/"P2" override it until the next turn.
   const manual = look && look.after === g.focus.key ? look : null;
   const focusTarget = manual ? manual.target : g.focus.target;
   const lookAt = (target: number) => {
@@ -127,132 +139,138 @@ export function BlastRadius() {
   };
 
   const winnerClass = m.winner === 0 ? " br-over--p1" : m.winner === 1 ? " br-over--p2" : "";
+  const lookButton = (id: 0 | 1) => (
+    <button type="button" className={`fp-btn fp-btn--secondary br-look br-look--p${id + 1}`} aria-label={`View ${NAMES[id]}`} onClick={() => lookAt(id)}>
+      {SHORT[id]}
+    </button>
+  );
 
   return (
     <div className={`br${follow ? " br--follow" : ""}`}>
-      <div className="br__hud">
-        {m.tanks.map((t) => (
-          <div
-            key={t.id}
-            className={`fp-hud-tile br-player br-player--p${t.id + 1}${m.turn === t.id && g.phase !== "over" ? " br-player--turn" : ""}${t.health <= 0 ? " br-player--out" : ""}`}
-          >
-            <span className="fp-hud-label">
-              {NAMES[t.id]}
-              {m.turn === t.id && g.phase !== "over" && <span className="br-player__turn"> · turn</span>}
-            </span>
-            <span className="br-player__health">
-              <span className="br-player__bar" aria-hidden="true">
-                <span style={{ width: `${t.health}%` }} />
-              </span>
-              <span className="br-player__hp" aria-label={`${t.health} health`}>
-                {t.health}
-              </span>
+      <div className="br__play">
+        <div className="br__hud">
+          {m.tanks.map((t) => {
+            const turn = m.turn === t.id && g.phase !== "over";
+            return (
+              <div key={t.id} className={`fp-hud-tile br-player br-player--p${t.id + 1}${turn ? " br-player--turn" : ""}${t.health <= 0 ? " br-player--out" : ""}`}>
+                <span className="fp-hud-label br-player__name">
+                  <span className="br-player__long">{NAMES[t.id]}</span>
+                  <span className="br-player__short" aria-hidden="true">
+                    {SHORT[t.id]}
+                  </span>
+                  {turn && <span className="br-player__turn"> · turn</span>}
+                </span>
+                <span className="br-player__health">
+                  <span className="br-player__bar" aria-hidden="true">
+                    <span style={{ width: `${t.health}%` }} />
+                  </span>
+                  <span className="br-player__hp" aria-label={`${t.health} health`}>
+                    {t.health}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+          <div className="fp-hud-tile br-wind" aria-label={windLabel(m.wind)}>
+            <span className="fp-hud-label">Wind</span>
+            <span className="br-wind__value" aria-hidden="true">
+              {windText(m.wind)}
             </span>
           </div>
-        ))}
-        <div className="fp-hud-tile br-wind" aria-label={windLabel(m.wind)}>
-          <span className="fp-hud-label">Wind</span>
-          <span className="br-wind__value" aria-hidden="true">
-            {windText(m.wind)}
-          </span>
         </div>
+
+        <Battlefield
+          world={m}
+          version={g.version}
+          takeDirty={g.takeDirty}
+          getSim={g.getSim}
+          aims={m.aims}
+          active={active}
+          aim={g.aim}
+          onAim={g.setAim}
+          lastShot={m.lastShots[m.turn]}
+          focusX={m.tanks[focusTarget].x}
+          focusKey={`${g.focus.key}:${manual?.n ?? 0}`}
+          overview={overview}
+          animating={g.phase === "shot"}
+          reducedMotion={g.reducedMotion}
+          onFollowChange={setFollow}
+          onPan={() => setOverview(false)}
+          tool={DEV && devTools ? tool : null}
+          onTool={onTool}
+          navStart={lookButton(0)}
+          navEnd={
+            <>
+              {lookButton(1)}
+              <button type="button" className="fp-btn fp-btn--secondary br-look" aria-label="Whole field" aria-pressed={overview} onClick={() => setOverview((o) => !o)}>
+                <WholeFieldIcon />
+              </button>
+            </>
+          }
+        />
+
+        <div className="br__side">
+          {g.phase === "over" ? (
+            <div className={`br-over fp-enter${winnerClass}`}>
+              <p className="br-over__title">{m.winner === "draw" ? "Draw" : `${NAMES[m.winner as 0 | 1]} wins`}</p>
+              <p className="fp-result-detail">
+                {m.winner === "draw" ? "Both tanks destroyed by the same blast." : `${NAMES[m.winner as 0 | 1]} is the last tank standing after ${m.turnNumber + 1} shots.`}
+              </p>
+              <button type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
+                Rematch on a new battlefield
+              </button>
+            </div>
+          ) : (
+            <div className={`br-controls br-controls--p${m.turn + 1}`} role="group" aria-label={`${NAMES[m.turn]}: aim and fire`}>
+              <div className="br-ctl br-ctl--angle">
+                <HoldButton label="Turn barrel left" disabled={!aiming} onStep={() => g.nudge(1, 0)}>
+                  ◀
+                </HoldButton>
+                <span className="br-ctl__value">
+                  <span className="br-ctl__cap" id="br-angle-cap">
+                    Angle
+                  </span>
+                  <output aria-labelledby="br-angle-cap">{angleText(g.aim.angle)}</output>
+                </span>
+                <HoldButton label="Turn barrel right" disabled={!aiming} onStep={() => g.nudge(-1, 0)}>
+                  ▶
+                </HoldButton>
+              </div>
+              <div className="br-ctl br-ctl--power">
+                <HoldButton label="Less power" disabled={!aiming} onStep={() => g.nudge(0, -1)}>
+                  −
+                </HoldButton>
+                <input
+                  id="br-power"
+                  className="br-power"
+                  type="range"
+                  min={1}
+                  max={100}
+                  value={g.aim.power}
+                  disabled={!aiming}
+                  onChange={(e) => g.setAim({ angle: g.aim.angle, power: Number(e.target.value) })}
+                />
+                <span className="br-ctl__value br-ctl__value--power">
+                  <label className="br-ctl__cap" htmlFor="br-power">
+                    Power
+                  </label>
+                  <output htmlFor="br-power">{g.aim.power}</output>
+                </span>
+                <HoldButton label="More power" disabled={!aiming} onStep={() => g.nudge(0, 1)}>
+                  +
+                </HoldButton>
+              </div>
+              <button type="button" className="fp-btn fp-btn--primary br-fire" disabled={!aiming || (DEV && devTools)} onClick={g.fire}>
+                Fire
+              </button>
+            </div>
+          )}
+        </div>
+
+        <p className="br__status" role="status">
+          {g.message}
+        </p>
       </div>
-
-      <Battlefield
-        world={m}
-        version={g.version}
-        takeDirty={g.takeDirty}
-        getSim={g.getSim}
-        aims={m.aims}
-        active={active}
-        aim={g.aim}
-        onAim={(angle) => g.setAim({ angle, power: g.aim.power })}
-        focusX={m.tanks[focusTarget].x}
-        focusKey={`${g.focus.key}:${manual?.n ?? 0}`}
-        overview={overview}
-        animating={g.phase === "shot"}
-        reducedMotion={g.reducedMotion}
-        onFollowChange={setFollow}
-        onPan={() => setOverview(false)}
-        tool={DEV && devTools ? tool : null}
-        onTool={onTool}
-      />
-
-      {follow && (
-        <div className="br__look">
-          <button type="button" className="fp-btn fp-btn--secondary fp-btn--compact" onClick={() => lookAt(0)}>
-            View P1
-          </button>
-          <button type="button" className="fp-btn fp-btn--secondary fp-btn--compact" aria-pressed={overview} onClick={() => setOverview((o) => !o)}>
-            {overview ? "Zoom in" : "Whole field"}
-          </button>
-          <button type="button" className="fp-btn fp-btn--secondary fp-btn--compact" onClick={() => lookAt(1)}>
-            View P2
-          </button>
-        </div>
-      )}
-
-      {g.phase === "over" ? (
-        <div className={`br-over fp-enter${winnerClass}`}>
-          <p className="br-over__title">{m.winner === "draw" ? "Draw" : `${NAMES[m.winner as 0 | 1]} wins`}</p>
-          <p className="fp-result-detail">
-            {m.winner === "draw" ? "Both tanks destroyed by the same blast." : `${NAMES[m.winner as 0 | 1]} is the last tank standing after ${m.turnNumber + 1} shots.`}
-          </p>
-          <button type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
-            Rematch on a new battlefield
-          </button>
-        </div>
-      ) : (
-        <div className={`br-controls br-controls--p${m.turn + 1}`} role="group" aria-label={`${NAMES[m.turn]}: aim and fire`}>
-          <div className="br-ctl">
-            <span className="fp-hud-label">Angle</span>
-            <div className="br-ctl__row">
-              <HoldButton label="Turn barrel left" disabled={!aiming} onStep={() => g.nudge(1, 0)}>
-                ◀
-              </HoldButton>
-              <output className="br-ctl__value" aria-live="off">
-                {angleText(g.aim.angle)}
-              </output>
-              <HoldButton label="Turn barrel right" disabled={!aiming} onStep={() => g.nudge(-1, 0)}>
-                ▶
-              </HoldButton>
-            </div>
-          </div>
-          <div className="br-ctl br-ctl--power">
-            <label className="fp-hud-label" htmlFor="br-power">
-              Power
-            </label>
-            <div className="br-ctl__row">
-              <HoldButton label="Less power" disabled={!aiming} onStep={() => g.nudge(0, -1)}>
-                −
-              </HoldButton>
-              <input
-                id="br-power"
-                className="br-power"
-                type="range"
-                min={1}
-                max={100}
-                value={g.aim.power}
-                disabled={!aiming}
-                onChange={(e) => g.setAim({ angle: g.aim.angle, power: Number(e.target.value) })}
-              />
-              <output className="br-ctl__value br-ctl__value--power" htmlFor="br-power">
-                {g.aim.power}
-              </output>
-              <HoldButton label="More power" disabled={!aiming} onStep={() => g.nudge(0, 1)}>
-                +
-              </HoldButton>
-            </div>
-          </div>
-          <button type="button" className="fp-btn fp-btn--primary br-fire" disabled={!aiming || (DEV && devTools)} onClick={g.fire}>
-            Fire
-          </button>
-        </div>
-      )}
-
-      <p className="br__status" role="status">
-        {g.message}
-      </p>
 
       <div className="br-settings">
         <div className="fp-seg" role="group" aria-label="Battlefield for a new match">
