@@ -16,6 +16,33 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `3260c97` — Blast Radius: responsive layouts, drag aiming and last-shot feedback
+
+- Phase 4 of Blast Radius. The play area (players, field, controls,
+  status) is sized to the screen so nothing scrolls mid-game: upright
+  phones get a field that fills the spare height (375×812: 220px tall →
+  354px); landscape screens up to 760px tall put the controls in a
+  column beside the field (812×375: 200×100 → 481×241); under 370px tall
+  the status moves under the field so it's never behind the footer.
+  The 760px switch sits where both layouts give about the same field,
+  so the field never jumps smaller as a window grows (checked by a
+  size sweep over 11 widths × 300–920px heights).
+- Aiming: dragging anywhere on the field moves the aim guide's end —
+  along the barrel for power, across it to turn, at ≥2px per degree
+  however short the guide (`aiming.ts`). Relative, so taps and camera
+  moves never change the shot; a second finger is ignored. Buttons
+  (one step per tap, ~12/s held) and keys still give exact control.
+- Feedback without a trajectory preview: on each turn, a faint copy of
+  the player's previous guide, a marker where it came down (chevrons if
+  it left the field, also on the minimap) and "Last shot: 45° right,
+  power 55" in the status. Rebuilt by replaying the log, so the save
+  format is unchanged and Phase 3 saves load.
+- Shared shell: on landscape screens the marquee, deck and padding ease
+  from slim at 380px tall to the usual sizes at 660px (formerly ~250px
+  of a 375px-tall phone went to chrome; now ~130px). A one-height switch
+  was tried first and made every game's space shrink as a window grew
+  past it. Portrait, desktop and anything 660px+ tall are unchanged.
+
 ## `40d4b28` — Add Blast Radius (playable two-player artillery, standard shell)
 
 - Turn-based artillery for two players on one device, built in phases;
