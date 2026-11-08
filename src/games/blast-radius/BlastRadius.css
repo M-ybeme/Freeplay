@@ -1,0 +1,404 @@
+/*
+ * Blast Radius: a night battlefield drawn on a canvas. Wide screens see
+ * the whole field; upright phones see its full height zoomed in, with a
+ * minimap strip below for looking around without touching the field.
+ */
+.br {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: 0.5rem;
+}
+
+/* ---------- Players ---------- */
+
+.br__hud {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "p1 wind p2";
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 40rem;
+}
+
+.br-player--p1 {
+  grid-area: p1;
+}
+
+.br-player--p2 {
+  grid-area: p2;
+}
+
+.br-player--turn.br-player--p1 {
+  border-color: var(--laser-blue);
+  box-shadow: 0 0 12px rgba(0, 217, 255, 0.45);
+}
+
+.br-player--turn.br-player--p2 {
+  border-color: var(--hot-pink);
+  box-shadow: 0 0 12px rgba(255, 43, 214, 0.45);
+}
+
+.br-player__turn {
+  color: var(--text);
+}
+
+.br-player--out {
+  opacity: 0.55;
+}
+
+.br-wind {
+  grid-area: wind;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 4.75rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.br-wind__value {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.br-player {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.35rem 0.6rem;
+}
+
+.br-player--p1 {
+  border-color: rgba(0, 217, 255, 0.55);
+}
+
+.br-player--p2 {
+  border-color: rgba(255, 43, 214, 0.55);
+}
+
+.br-player__health {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.br-player__bar {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  background: var(--void);
+  border-radius: 3px;
+}
+
+.br-player__bar > span {
+  display: block;
+  height: 100%;
+  transition: width 300ms ease;
+}
+
+.br-player--p1 .br-player__bar > span {
+  background: var(--laser-blue);
+}
+
+.br-player--p2 .br-player__bar > span {
+  background: var(--hot-pink);
+}
+
+.br-player__hp {
+  min-width: 2ch;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* ---------- Battlefield ---------- */
+
+.br-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+/*
+ * The field keeps the world's 2:1 shape and as much width as the height
+ * allows with the players and status in view. On short screens (a phone
+ * held sideways) it takes most of the height instead and the panel
+ * below scrolls.
+ */
+.br-field__view {
+  position: relative;
+  width: min(100%, max(calc((var(--play-h, 100vh) - 13rem) * 2), calc(var(--play-h, 100vh) * 1.6)));
+  aspect-ratio: 2 / 1;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid rgba(139, 61, 255, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 0 18px rgba(139, 61, 255, 0.25);
+}
+
+.br-field__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.br-field__canvas:focus {
+  outline: none;
+}
+
+.br-field__canvas:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
+.br-field__minimap {
+  display: none;
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--surface-2);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: ew-resize;
+}
+
+.br-field__canvas--edit {
+  cursor: cell;
+}
+
+/* Upright screens: a taller field (the camera follows), plus the minimap. */
+@container screen (max-aspect-ratio: 1/1) {
+  .br-field__view {
+    width: 100%;
+    aspect-ratio: auto;
+    height: clamp(220px, calc(var(--play-h, 100vh) - 24rem), 600px);
+  }
+}
+
+/* ---------- Aim and fire ---------- */
+
+.br-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: end;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 44rem;
+}
+
+.br-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.br-ctl__row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.br-ctl__value {
+  flex: 1;
+  min-width: 4.5rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.br-ctl__value--power {
+  flex: none;
+  min-width: 2.5rem;
+}
+
+.br-nudge {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1rem;
+  touch-action: manipulation;
+}
+
+.br-power {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  accent-color: var(--orange);
+  cursor: pointer;
+}
+
+.br-power:disabled {
+  cursor: default;
+}
+
+.br-fire {
+  min-width: 7.5rem;
+  min-height: 52px;
+  font-size: 1.05rem;
+  letter-spacing: 0.12em;
+}
+
+.br-controls--p1 .br-fire:not(:disabled) {
+  background: var(--laser-blue);
+  border-color: var(--laser-blue);
+  color: var(--void);
+}
+
+.br-controls--p2 .br-fire:not(:disabled) {
+  background: var(--hot-pink);
+  border-color: var(--hot-pink);
+  color: var(--void);
+}
+
+/* Narrow screens: angle and power on their own rows, Fire full width. */
+@container screen (max-width: 620px) {
+  .br-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .br-fire {
+    width: 100%;
+  }
+}
+
+/* ---------- Match over ---------- */
+
+.br-over {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  max-width: 32rem;
+  padding: 0.75rem 1rem;
+  text-align: center;
+  border: 1px solid var(--surface-2);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.br-over__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.br-over--p1 {
+  border-color: var(--laser-blue);
+  box-shadow: 0 0 18px rgba(0, 217, 255, 0.35);
+}
+
+.br-over--p1 .br-over__title {
+  color: var(--laser-blue);
+}
+
+.br-over--p2 {
+  border-color: var(--hot-pink);
+  box-shadow: 0 0 18px rgba(255, 43, 214, 0.35);
+}
+
+.br-over--p2 .br-over__title {
+  color: var(--hot-pink);
+}
+
+/* ---------- New match ---------- */
+
+.br-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 40rem;
+}
+
+.br-settings__map {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.br--follow .br-field__minimap {
+  display: block;
+}
+
+.br__look {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.br__look .fp-btn {
+  min-height: 44px;
+  padding-inline: 0.3rem;
+  font-size: 0.7rem;
+}
+
+.br__status {
+  min-height: 1.3em;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- Development tools (dev builds only) ---------- */
+
+.br-debug {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 40rem;
+  padding: 0.6rem;
+  border: 1px dashed rgba(255, 138, 0, 0.55);
+  border-radius: 10px;
+}
+
+.br-debug__hint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.br-debug__seed {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.br-debug__seed label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.br-debug__seed input {
+  width: 9rem;
+  min-height: 36px;
+  padding: 0 0.5rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--void);
+  border: 1px solid var(--surface-2);
+  border-radius: 6px;
+}

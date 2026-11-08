@@ -15,6 +15,7 @@ import { definition as chessDefinition, default as Chess } from "./chess";
 import { definition as spadesDefinition, default as Spades } from "./spades";
 import { definition as chromaDefinition, default as Chroma } from "./chroma";
 import { definition as poolDefinition, default as Pool } from "./pool";
+import { definition as blastRadiusDefinition, default as BlastRadius } from "./blast-radius";
 
 export interface GameEntry {
   definition: GameDefinition;
@@ -37,6 +38,7 @@ export const games: GameEntry[] = [
   { definition: spadesDefinition, Component: Spades },
   { definition: chromaDefinition, Component: Chroma },
   { definition: poolDefinition, Component: Pool },
+  { definition: blastRadiusDefinition, Component: BlastRadius },
 ];
 
 export function getGameById(id: string): GameEntry | undefined {
