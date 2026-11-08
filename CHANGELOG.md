@@ -16,6 +16,44 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `f137e6c` — Blast Radius: the shop, fortifications and ground that crumbles unsupported
+
+- Phase 5d. Rules 5 (now current) adds a shop: Earthwork (soil bank, 2
+  gems), Wall (reinforced slab, 4) and Bunker (reinforced arch over the
+  tank with a 28-58 degree firing port towards the enemy and a reinforced
+  floor, 8). Hold limits 2/2/1. Buying never uses the turn; building is
+  the turn's action, like firing, so no building and firing together.
+  Prices are provisional, set from measured mining: 4.65 gems a mining
+  turn on average (median 6), so one mining turn affords a wall 79% of
+  the time and two turns a bunker 54% (at the first-tried 14, 6%).
+- Fortifications are ordinary ground once built: blasts cut them by
+  material resistance, they shield by material cover, nothing is
+  invulnerable. Placement is one column within 90 of the builder's tank,
+  on ground no more uneven than each structure allows, never burying a
+  tank; refusals say why and still preview where it would go. Walls and
+  earthworks start at the nearest legal spot between the tanks
+  (earthwork on badlands: 40 to 78 of 80 spawns buildable).
+- Ground cut off from the field's floor crumbles (4-connected; pieces
+  over 12000 cells count as wedged). Gems in crumbled ground are lost to
+  both players, never collected by the shooter. Rules 5 fields are
+  settled when generated (the cliffs generator left a floating slab on 4
+  of 40 seeds); rules 1-4 generation is untouched.
+- Protection with +/-3 aim, first shot expected damage: open 9.7-19.5,
+  bunker 4.1-6.6 (8-16+ shots to destroy against 5-11). Earthwork stops
+  Spikes (2.5) but a Mortar digs it out; a wall stops Spike and Scatter
+  but can be undermined. A bunker falls to three exact Spikes through its
+  port, or to three Mortars dug under its floor (both in tests).
+- Every match now ends: after 60 turns the healthier tank wins, equal is
+  a draw; the status line counts the last 6 turns down. The economy bots
+  once stalled on cliffs 7, but that bunker was beatable (two Spikes and
+  a Mortar through the port); the bots' shot search discards bores and
+  fragment paths, an AI limitation for Phase 6.
+- With accurate aim (matches of 5-10 turns) a mining or building turn
+  rarely pays; with +/-3 aim it sometimes does (miner 3 of 12, wall
+  builder 4 of 12 against a pure attacker). That's intended: terrain,
+  accuracy and resources decide whether to dig in. Every simulated match
+  reconciled purse + spent = collected + granted.
+
 ## `a3f4557` — Blast Radius: gem deposits, discovery and extraction
 
 - Phase 5c. Rules 4 (now current) places finite gem deposits from the
