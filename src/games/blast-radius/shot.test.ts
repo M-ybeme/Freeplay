@@ -23,7 +23,7 @@ function two(t: Terrain, a: number, b: number): Tank[] {
 
 /** Where a shell would first touch something, without changing anything. */
 function landing(sim: ShotSim): { x: number; y: number; kind: string } {
-  const shell = { ...sim.shell! };
+  const shell = { ...sim.shells[0] };
   for (let i = 0; i < 10000; i++) {
     const hit = flightStep(shell, sim.terrain, sim.tanks, sim.windAccel);
     if (hit) return hit;
@@ -39,7 +39,7 @@ describe("flight", () => {
     const v = launchSpeed(60);
     const hit = landing(sim);
     // Launched a little above the ground, so it carries slightly past v²/g.
-    const range = hit.x - sim.shell!.x;
+    const range = hit.x - sim.shells[0].x;
     expect(range).toBeGreaterThan((v * v) / GRAVITY);
     expect(range).toBeLessThan((v * v) / GRAVITY + 40);
     expect(hit.kind).toBe("ground");
@@ -170,7 +170,7 @@ describe("explosions", () => {
     const tanks = two(t, 200, 700);
     const shell = { x: 700 + TANK_W / 2 + 20, y: 380, vx: 0, vy: 200, owner: 0 as PlayerId, armed: true };
     const sim = startShot(t, tanks, 0, { angle: 45, power: 10 }, 0);
-    sim.shell = shell;
+    sim.shells = [shell];
     runShot(sim);
     // The blast is about 20 cells from the hull's edge.
     const d = damageTaken(sim)[1];
@@ -185,7 +185,7 @@ describe("explosions", () => {
     for (let y = 300; y < 420; y++) t.cells.fill(0, y * t.w + 680, y * t.w + 720);
     for (let y = 300; y < 305; y++) t.cells.fill(DIRT, y * t.w + 680, y * t.w + 720); // a thin lid the tank rests on
     const sim = startShot(t, tanks, 0, { angle: 45, power: 10 }, 0);
-    sim.shell = { x: 712, y: 280, vx: 0, vy: 50, owner: 0, armed: true };
+    sim.shells = [{ x: 712, y: 280, vx: 0, vy: 50, owner: 0, armed: true }];
     let sawFalling = false;
     while (sim.phase !== "done") {
       stepShot(sim);
@@ -204,7 +204,7 @@ describe("explosions", () => {
     tanks[0].health = 10;
     tanks[1].health = 10;
     const sim = startShot(t, tanks, 0, { angle: 45, power: 10 }, 0);
-    sim.shell = { x: 600, y: 380, vx: 0, vy: 100, owner: 0, armed: true };
+    sim.shells = [{ x: 600, y: 380, vx: 0, vy: 100, owner: 0, armed: true }];
     runShot(sim);
     expect(sim.events.filter((e) => e.kind === "destroyed").map((e) => (e as { id: number }).id).sort()).toEqual([0, 1]);
     expect(tanks.every((k) => k.health === 0)).toBe(true);

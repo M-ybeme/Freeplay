@@ -1,35 +1,125 @@
 /*
- * What a weapon is: numbers the shot simulation reads. Phase 3 has only
- * the standard shell. Later weapons add their own numbers and, where they
- * behave differently (splitting, tunnelling, bouncing, adding ground),
- * hooks into the simulation; nothing here assumes every weapon is a
- * single shell that makes a round hole.
+ * What a weapon is: numbers the shot simulation reads. Every projectile
+ * flies under the same gravity; weapons differ in how fast they can be
+ * launched, how hard the wind pushes them (light things more), and what
+ * they do when they arrive. No weapon is exempt from gravity or wind.
+ *
+ * A weapon's numbers belong to the rules that use it (rules.ts): once a
+ * set of rules is released its weapons are frozen, and tuning means new
+ * weapon objects in a new set of rules, so saved matches replay as played.
  */
 
 export interface Weapon {
   id: string;
   name: string;
+  /** One line for the player: what it's for. */
+  blurb: string;
   /** Launch speed at full power, cells/s. */
   maxSpeed: number;
-  /** How strongly wind pushes it (1 = normal). */
+  /** How hard the wind pushes it (1 = normal; lighter things more). */
   windScale: number;
-  /** Radius of ground removed. */
+  /** Radius of ground a blast removes, in path cost (see terrain.ts carveBlast). */
   crater: number;
   /** Damage falls off to zero at this distance from the blast. */
   blastRadius: number;
   /** Damage at the centre of the blast. */
   damage: number;
-  /** Damage to a tank the shell strikes directly (instead of the blast falloff). */
+  /** Damage to a tank it strikes directly (instead of the blast falloff). */
   directDamage: number;
+  /**
+   * 0-1: how much of hard ground's resistance it ignores, both boring and
+   * in its blast (rock and reinforced ground; soil has none to ignore).
+   */
+  pierce?: number;
+  /**
+   * Bores into the ground it hits before bursting: this much path cost of
+   * tunnel (a cell of soil costs 1, harder ground more, less with pierce).
+   * If it comes out into the open it flies on, slowed by what it went
+   * through.
+   */
+  bore?: number;
+  /**
+   * Splits at the top of its arc into `count` fragments. Each keeps the
+   * shell's velocity plus a push of `spread` cells/s times its place in the
+   * fan (-2, -1, 0, 1, 2 for five), at right angles to the shell's path:
+   * at the top of an arc that's up and down, so one fragment flies long,
+   * one short, and the middle one follows the shell's own path. The fan
+   * opens the same way every time and lands wider the longer it falls.
+   * If it hits something before the top of its arc, it bursts there as
+   * one fragment.
+   */
+  split?: { count: number; spread: number; fragment: Weapon };
 }
 
-export const STANDARD_SHELL: Weapon = {
+/** Phases 3-5a: the only weapon. */
+export const STANDARD_SHELL: Weapon = Object.freeze({
   id: "standard",
   name: "Standard Shell",
+  blurb: "A plain shell.",
   maxSpeed: 650,
   windScale: 1,
   crater: 30,
   blastRadius: 44,
   damage: 45,
   directDamage: 60,
-};
+});
+
+/* ---------- The basic weapons (rules 3) ---------- */
+
+/** Slow and heavy-bursting; long, high flights give the wind time to work. The digger. */
+export const MORTAR: Weapon = Object.freeze({
+  id: "mortar",
+  name: "Mortar",
+  blurb: "Slow, high lob. Big blast; digs soil out and undermines.",
+  maxSpeed: 610,
+  windScale: 1.15,
+  crater: 36,
+  blastRadius: 42,
+  damage: 26,
+  directDamage: 30,
+});
+
+/** Fast and dense: flat, quick flights, little drift. Bores in before it bursts. */
+export const SPIKE: Weapon = Object.freeze({
+  id: "spike",
+  name: "Spike",
+  blurb: "Fast and flat. Hits hard, bores through rock and armour.",
+  maxSpeed: 900,
+  windScale: 0.6,
+  crater: 13,
+  blastRadius: 24,
+  damage: 24,
+  directDamage: 40,
+  pierce: 0.7,
+  bore: 12,
+});
+
+/** One fragment of a Scatter shell: light, so the wind pushes it more. */
+export const SCATTER_FRAGMENT: Weapon = Object.freeze({
+  id: "scatter-fragment",
+  name: "Scatter fragment",
+  blurb: "",
+  maxSpeed: 0,
+  windScale: 1.4,
+  crater: 12,
+  blastRadius: 22,
+  damage: 12,
+  directDamage: 11,
+});
+
+/** Splits at the top of its arc into a fan of five light fragments. */
+export const SCATTER: Weapon = Object.freeze({
+  id: "scatter",
+  name: "Scatter",
+  blurb: "Splits at the top of its arc into five. Covers an area; shallow digs.",
+  maxSpeed: 670,
+  windScale: 1,
+  // Before it splits it's a single fragment's worth.
+  crater: SCATTER_FRAGMENT.crater,
+  blastRadius: SCATTER_FRAGMENT.blastRadius,
+  damage: SCATTER_FRAGMENT.damage,
+  directDamage: SCATTER_FRAGMENT.directDamage,
+  split: Object.freeze({ count: 5, spread: 30, fragment: SCATTER_FRAGMENT }),
+});
+
+export const BASIC_WEAPONS: readonly Weapon[] = Object.freeze([MORTAR, SPIKE, SCATTER]);

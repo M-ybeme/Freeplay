@@ -313,7 +313,8 @@ export function Battlefield(props: Props) {
   const tunnel = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   // Effects, driven by the events of the shot playing now.
   const seen = useRef<{ sim: ShotSim | null; count: number }>({ sim: null, count: 0 });
-  const trail = useRef<{ x: number; y: number }[]>([]);
+  /** A fading trail behind each projectile of the current shot (a Scatter fan has several). */
+  const trail = useRef<Map<object, { x: number; y: number }[]>>(new Map());
   const flashes = useRef<Flash[]>([]);
   const floaters = useRef<Floater[]>([]);
 
@@ -366,18 +367,26 @@ export function Battlefield(props: Props) {
       const sim = p.getSim();
       if (sim !== seen.current.sim) {
         seen.current = { sim, count: 0 };
-        trail.current = [];
+        trail.current = new Map();
       }
       if (sim) {
         for (const e of sim.events.slice(seen.current.count)) {
           if (e.kind === "explode") flashes.current.push({ x: e.x, y: e.y, r: e.radius, start: now });
+          if (e.kind === "split") flashes.current.push({ x: e.x, y: e.y, r: 7, start: now });
           if (e.kind === "damage") floaters.current.push({ id: e.id, text: `−${e.amount}`, start: now, cause: e.cause });
         }
         seen.current.count = sim.events.length;
-        if (sim.shell) {
-          trail.current.push({ x: sim.shell.x, y: sim.shell.y });
-          if (trail.current.length > TRAIL) trail.current.shift();
-          focus.current = sim.shell.x;
+        if (sim.shells.length > 0) {
+          let sum = 0;
+          for (const sh of sim.shells) {
+            let pts = trail.current.get(sh);
+            if (!pts) trail.current.set(sh, (pts = []));
+            pts.push({ x: sh.x, y: sh.y });
+            if (pts.length > TRAIL) pts.shift();
+            sum += sh.x;
+          }
+          // The camera follows the middle of whatever is still flying.
+          focus.current = sum / sim.shells.length;
         }
       }
       flashes.current = flashes.current.filter((f) => now - f.start < FLASH_MS);
@@ -470,23 +479,24 @@ export function Battlefield(props: Props) {
         drawLabel(ctx, top.x, top.y, NAMES[tank.id], tank.health, color, t.text, tank.id === p.active);
       }
 
-      // The shell and a short fading trail.
-      if (trail.current.length > 1) {
-        for (let i = 1; i < trail.current.length; i++) {
-          const a = toScreen(next, trail.current[i - 1].x, trail.current[i - 1].y);
-          const b = toScreen(next, trail.current[i].x, trail.current[i].y);
+      // Each projectile and a short fading trail.
+      for (const pts of trail.current.values()) {
+        for (let i = 1; i < pts.length; i++) {
+          const a = toScreen(next, pts[i - 1].x, pts[i - 1].y);
+          const b = toScreen(next, pts[i].x, pts[i].y);
           ctx.strokeStyle = t.orange;
-          ctx.globalAlpha = (i / trail.current.length) * 0.7;
+          ctx.globalAlpha = (i / pts.length) * 0.7;
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
           ctx.stroke();
         }
-        ctx.globalAlpha = 1;
       }
-      if (sim?.shell) {
-        const sp = toScreen(next, sim.shell.x, sim.shell.y);
+      ctx.globalAlpha = 1;
+      for (const shell of sim?.shells ?? []) {
+        if (shell.bore) continue; // underground
+        const sp = toScreen(next, shell.x, shell.y);
         // Above the top of the view: a marker on the top edge, so it's never lost.
         if (sp.y < 0 && sp.x > -4 && sp.x < w + 4) {
           ctx.fillStyle = t.orange;
@@ -501,7 +511,7 @@ export function Battlefield(props: Props) {
         ctx.shadowColor = t.orange;
         ctx.shadowBlur = 10;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, Math.max(2.5, 2 * s), 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, shell.frag !== undefined ? Math.max(1.8, 1.4 * s) : Math.max(2.5, 2 * s), 0, Math.PI * 2);
         ctx.fill();
         ctx.shadowBlur = 0;
       }
@@ -602,8 +612,7 @@ export function Battlefield(props: Props) {
         g.lineTo(mx - k, my + k);
         g.stroke();
       }
-      const shell = p.getSim()?.shell;
-      if (shell) {
+      for (const shell of p.getSim()?.shells ?? []) {
         g.fillStyle = t.orange;
         g.fillRect((shell.x / W) * mw - 2 * dpr, Math.max(0, (shell.y / H) * mh) - 2 * dpr, 4 * dpr, 4 * dpr);
       }

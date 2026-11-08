@@ -85,6 +85,27 @@ function HoldButton({ label, onStep, disabled, children }: { label: string; onSt
   );
 }
 
+/** A small picture of each weapon, so the button reads at a glance as well as by name. */
+function WeaponIcon({ id }: { id: string }) {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false" className="br-weapon__icon">
+      {id === "spike" ? (
+        <path d="M2 14L15 5l3-1-1 3-9 13z M5 13l2 2" fill="currentColor" />
+      ) : id === "scatter" ? (
+        <g fill="currentColor">
+          <circle cx="10" cy="5" r="2.2" />
+          <circle cx="4" cy="11" r="2" />
+          <circle cx="16" cy="11" r="2" />
+          <circle cx="7" cy="16" r="2" />
+          <circle cx="13" cy="16" r="2" />
+        </g>
+      ) : (
+        <circle cx="10" cy="11" r="6.5" fill="currentColor" />
+      )}
+    </svg>
+  );
+}
+
 /** Four corners: "show the whole field". */
 function WholeFieldIcon() {
   return (
@@ -114,7 +135,11 @@ export function BlastRadius() {
     setLook((l) => ({ target, n: (l?.n ?? 0) + 1, after: g.focus.key }));
   };
 
-  // Keys: arrows aim and set power (Shift for steps of 5), Space or Enter fires.
+  const arsenal = m.rules.arsenal;
+  const weapon = arsenal.find((w) => w.id === g.weapon) ?? arsenal[0];
+  const nextWeapon = () => g.setWeapon(arsenal[(arsenal.indexOf(weapon) + 1) % arsenal.length].id);
+
+  // Keys: arrows aim and set power (Shift for steps of 5), Space or Enter fires, W or 1-3 choose the weapon.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (g.phase !== "aim" || g.pendingNew !== null || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -125,6 +150,8 @@ export function BlastRadius() {
       else if (e.key === "ArrowRight") g.nudge(-step, 0);
       else if (e.key === "ArrowUp") g.nudge(0, step);
       else if (e.key === "ArrowDown") g.nudge(0, -step);
+      else if ((e.key === "w" || e.key === "W") && arsenal.length > 1) nextWeapon();
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= arsenal.length && arsenal.length > 1) g.setWeapon(arsenal[Number(e.key) - 1].id);
       else if (e.key === " " || e.key === "Enter") {
         if (el.closest("button, a")) return;
         g.fire();
@@ -133,7 +160,7 @@ export function BlastRadius() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [g]);
+  });
 
   const onTool = (a: ToolAction) => {
     const r = RADII[tool];
@@ -224,7 +251,23 @@ export function BlastRadius() {
               </button>
             </div>
           ) : (
-            <div className={`br-controls br-controls--p${m.turn + 1}`} role="group" aria-label={`${NAMES[m.turn]}: aim and fire`}>
+            <div className={`br-controls br-controls--p${m.turn + 1}${arsenal.length > 1 ? " br-controls--arsenal" : ""}`} role="group" aria-label={`${NAMES[m.turn]}: aim and fire`}>
+              {arsenal.length > 1 && (
+                <button
+                  type="button"
+                  className="fp-btn fp-btn--secondary br-weapon"
+                  disabled={!aiming}
+                  onClick={nextWeapon}
+                  aria-label={`Weapon: ${weapon.name}. ${weapon.blurb} Press to change (W, or 1 to ${arsenal.length}).`}
+                  title={weapon.blurb}
+                >
+                  <WeaponIcon id={weapon.id} />
+                  <span className="br-ctl__value br-weapon__value">
+                    <span className="br-ctl__cap">Weapon</span>
+                    <span className="br-weapon__name">{weapon.name}</span>
+                  </span>
+                </button>
+              )}
               <div className="br-ctl br-ctl--angle">
                 <HoldButton label="Turn barrel left" disabled={!aiming} onStep={() => g.nudge(1, 0)}>
                   ◀

@@ -17,7 +17,7 @@ import {
 } from "./logic";
 import { MAX_WIND, runShot, startShot } from "./shot";
 import { placeTank } from "./tanks";
-import { CLASSIC_RULES } from "./rules";
+import { CLASSIC_RULES, RULES_2 } from "./rules";
 import { DIRT, createTerrain, surfaceY, type Terrain } from "./terrain";
 
 function fingerprint(t: Terrain): number {
@@ -28,7 +28,7 @@ function fingerprint(t: Terrain): number {
 
 /** A match on hand-made flat ground with the tanks where a test wants them. */
 function flatMatch(a = 300, b = 900): Match {
-  const m = newMatch(1, "flats");
+  const m = newMatch(1, "flats", RULES_2);
   const t = createTerrain();
   t.cells.fill(DIRT, 400 * t.w);
   m.terrain = t;
@@ -45,7 +45,7 @@ function shoot(m: Match, angle: number, power: number) {
 
 describe("turns", () => {
   it("starts with Player 1, full health and default aims", () => {
-    const m = newMatch(5);
+    const m = newMatch(5, "random", RULES_2);
     expect(m.turn).toBe(0);
     expect(m.turnNumber).toBe(0);
     expect(m.tanks.map((t) => t.health)).toEqual([100, 100]);
@@ -54,7 +54,7 @@ describe("turns", () => {
   });
 
   it("passes the turn after a shot has fully played out, and changes the wind", () => {
-    const m = newMatch(5);
+    const m = newMatch(5, "random", RULES_2);
     const winds = [m.wind];
     shoot(m, 60, 40);
     expect(m.turn).toBe(1);
@@ -67,7 +67,7 @@ describe("turns", () => {
   });
 
   it("remembers each player's last aim", () => {
-    const m = newMatch(5);
+    const m = newMatch(5, "random", RULES_2);
     shoot(m, 61, 47);
     shoot(m, 118, 52);
     expect(m.aims).toEqual([
@@ -132,7 +132,7 @@ describe("winning", () => {
     m.tanks[0].health = 5;
     m.tanks[1].health = 5;
     const sim = startShot(m.terrain, m.tanks, 0, { angle: 45, power: 10 }, 0);
-    sim.shell = { x: 600, y: 380, vx: 0, vy: 100, owner: 0, armed: true };
+    sim.shells = [{ x: 600, y: 380, vx: 0, vy: 100, owner: 0, armed: true }];
     runShot(sim);
     finishTurn(m, sim);
     expect(m.winner).toBe("draw");
@@ -150,7 +150,7 @@ describe("winning", () => {
 
   it("can be played to the end: a full match finishes with a winner", () => {
     // Two players trading the same rough aims until one falls (or both).
-    const m = newMatch(2024, "rolling");
+    const m = newMatch(2024, "rolling", RULES_2);
     for (let i = 0; i < 400 && m.winner === null; i++) {
       const facing = m.turn === 0 ? 1 : -1;
       const other = m.tanks[1 - m.turn];
@@ -183,18 +183,18 @@ describe("messages", () => {
 
 describe("development edits", () => {
   it("change the ground and drop tanks, but never pass the turn", () => {
-    const m = newMatch(3);
+    const m = newMatch(3, "random", RULES_2);
     const x = m.tanks[0].x;
     const sim = applyEdit(m, { kind: "crater", x, y: surfaceY(m.terrain, x) + 40, r: 60 })!;
     runShot(sim);
     finishEdit(m);
     expect(m.turn).toBe(0);
     expect(m.turnNumber).toBe(0);
-    expect(m.tanks[0].y).toBeGreaterThan(surfaceY(newMatch(3).terrain, x));
+    expect(m.tanks[0].y).toBeGreaterThan(surfaceY(newMatch(3, "random", RULES_2).terrain, x));
   });
 
   it("are ignored when they change nothing", () => {
-    const m = newMatch(3);
+    const m = newMatch(3, "random", RULES_2);
     expect(applyEdit(m, { kind: "crater", x: 600, y: 5, r: 20 })).toBeNull();
     expect(m.log).toEqual([]);
   });
@@ -202,7 +202,7 @@ describe("development edits", () => {
 
 describe("saving", () => {
   it("restores a match exactly by replaying its shots and edits", () => {
-    const m = newMatch(4242, "cliffs");
+    const m = newMatch(4242, "cliffs", RULES_2);
     shoot(m, 50, 60);
     runShot(applyEdit(m, { kind: "tunnel", x0: 500, y0: 420, x1: 700, y1: 430, r: 9 })!);
     finishEdit(m);

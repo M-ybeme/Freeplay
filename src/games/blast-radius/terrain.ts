@@ -535,6 +535,49 @@ export function addRock(b: Battlefield): void {
   }
 }
 
+/** Pairs of outcrops per preset (each pair mirrored across the middle). */
+const OUTCROP_PAIRS: Record<Preset, number> = { flats: 2, rolling: 3, valley: 3, badlands: 4, mountains: 4, cliffs: 4 };
+
+/**
+ * Outcrops: boulders of rock just under the surface, where ordinary shots
+ * meet them. Placed in mirrored pairs (the same size and depth below the
+ * local surface at x and at the field's width minus x) so neither side
+ * gets more, kept clear of both spawns, and only ever turning soil into
+ * rock, so the ground's shape is unchanged. Their own random stream.
+ */
+export function addOutcrops(b: Battlefield): void {
+  const t = b.terrain;
+  const rng = makeRng(deriveSeed(b.seed, 7002));
+  const clear = SPAWN_SOIL_HALF + 14;
+  for (let i = 0; i < OUTCROP_PAIRS[b.preset]; i++) {
+    const rx = range(rng, 9, 22);
+    const ry = range(rng, 6, 13);
+    const depth = range(rng, 3, 14);
+    let x = 0;
+    for (let tries = 0; tries < 20; tries++) {
+      x = Math.round(range(rng, 40, t.w / 2 - 20));
+      const xs = [x, t.w - x];
+      if (xs.every((cx) => b.spawns.every((s) => Math.abs(cx - s) > clear + rx))) break;
+      x = -1;
+    }
+    if (x < 0) continue;
+    for (const cx of [x, t.w - x]) {
+      const cy = surfaceY(t, cx) + depth;
+      const box = clipRect(t, cx - rx, cy - ry, cx + rx + 1, cy + ry + 1);
+      if (!box) continue;
+      for (let y = box.y0; y < box.y1; y++) {
+        for (let xx = box.x0; xx < box.x1; xx++) {
+          const dx = (xx + 0.5 - cx) / rx;
+          const dy = (y + 0.5 - cy) / ry;
+          if (dx * dx + dy * dy > 1) continue;
+          const k = y * t.w + xx;
+          if (t.cells[k] === SOIL) t.cells[k] = ROCK;
+        }
+      }
+    }
+  }
+}
+
 function spawnRise(b: Battlefield): number {
   return Math.abs(surfaceY(b.terrain, b.spawns[0]) - surfaceY(b.terrain, b.spawns[1])) / b.terrain.h;
 }
@@ -544,9 +587,10 @@ function spawnRise(b: Battlefield): number {
  * If one player would start far higher than the other, the map is rebuilt
  * from a derived seed (still reproducible); after a dozen tries the most
  * even one is used. Nothing else is required: open, flat maps are fine.
- * With `rock`, rock is added once the shape is settled (see addRock).
+ * With `rock`, rock is added once the shape is settled (see addRock);
+ * with `outcrops`, boulders near the surface too (see addOutcrops).
  */
-export function generateBattlefield(seed: number, preset: Preset | "random" = "random", w = WORLD_W, h = WORLD_H, opts: { rock?: boolean } = {}): Battlefield {
+export function generateBattlefield(seed: number, preset: Preset | "random" = "random", w = WORLD_W, h = WORLD_H, opts: { rock?: boolean; outcrops?: boolean } = {}): Battlefield {
   const chosen = preset === "random" ? PRESETS[Math.floor(makeRng(deriveSeed(seed, 99))() * PRESETS.length)] : preset;
   let best: Battlefield | null = null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -560,5 +604,6 @@ export function generateBattlefield(seed: number, preset: Preset | "random" = "r
     if (!best || spawnRise(b) < spawnRise(best)) best = b;
   }
   if (opts.rock) addRock(best!);
+  if (opts.outcrops) addOutcrops(best!);
   return best!;
 }

@@ -201,3 +201,76 @@ describe("golden replays: rules 2 (version 2 saves)", () => {
     `);
   });
 });
+
+const armed = (list: [string, number, number][]) => list.map(([weapon, angle, power]) => ({ kind: "shot", angle, power, weapon }));
+
+/** Saves written by rules 3 (Phase 5b: outcrops, the evolving wind, Mortar, Spike and Scatter). */
+const RULES_3_SAVES: Record<string, string> = {
+  "rolling, all three weapons": JSON.stringify({
+    version: 2,
+    rules: 3,
+    seed: 31,
+    choice: "rolling",
+    log: armed([["mortar", 50, 70], ["spike", 140, 55], ["scatter", 52, 74], ["mortar", 128, 66], ["spike", 35, 62], ["scatter", 132, 70], ["mortar", 48, 72], ["spike", 145, 50]]),
+  }),
+  "cliffs, boring through steel": JSON.stringify({
+    version: 2,
+    rules: 3,
+    seed: 808,
+    choice: "cliffs",
+    log: [
+      ...armed([["spike", 30, 70], ["scatter", 130, 75]]),
+      { kind: "edit", edit: { kind: "dirt", x: 640, y: 250, r: 12, material: 3 } },
+      ...armed([["spike", 40, 80], ["mortar", 128, 78], ["scatter", 45, 85], ["spike", 150, 60]]),
+    ],
+  }),
+  "mountains, long": JSON.stringify({
+    version: 2,
+    rules: 3,
+    seed: 1234,
+    choice: "mountains",
+    log: armed([["mortar", 55, 70], ["mortar", 125, 70], ["scatter", 50, 75], ["spike", 130, 75], ["spike", 60, 80], ["scatter", 120, 80], ["mortar", 70, 72], ["mortar", 110, 72], ["scatter", 58, 83], ["spike", 122, 86], ["mortar", 62, 78], ["scatter", 118, 79]]),
+  }),
+};
+
+describe("golden replays: rules 3 (version 2 saves)", () => {
+  it("rolling, all three weapons", () => {
+    expect(replay(RULES_3_SAVES["rolling, all three weapons"])).toMatchInlineSnapshot(`
+      {
+        "cells": "22fcac54",
+        "health": [
+          83,
+          65,
+        ],
+        "state": "6765ae92",
+        "turnNumber": 8,
+      }
+    `);
+  });
+  it("cliffs, boring through steel", () => {
+    expect(replay(RULES_3_SAVES["cliffs, boring through steel"])).toMatchInlineSnapshot(`
+      {
+        "cells": "1b691e23",
+        "health": [
+          89,
+          100,
+        ],
+        "state": "f44d3420",
+        "turnNumber": 6,
+      }
+    `);
+  });
+  it("mountains, long", () => {
+    expect(replay(RULES_3_SAVES["mountains, long"])).toMatchInlineSnapshot(`
+      {
+        "cells": "697b1a54",
+        "health": [
+          89,
+          94,
+        ],
+        "state": "70d1e3c6",
+        "turnNumber": 12,
+      }
+    `);
+  });
+});

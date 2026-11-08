@@ -4,6 +4,7 @@ import { readJSON, writeJSON } from "../../services/storage/localStorage";
 import {
   NAMES,
   applyEdit,
+  chooseWeapon,
   clampAim,
   describeShot,
   finishEdit,
@@ -17,6 +18,7 @@ import {
   type PresetChoice,
   type TerrainEdit,
 } from "./logic";
+import { weaponIn } from "./rules";
 import { advance, runShot, type Aim, type ShotSim } from "./shot";
 import type { PlayerId } from "./tanks";
 import { PRESET_INFO, unionRect, type Rect } from "./terrain";
@@ -54,12 +56,20 @@ function loadSaved(): Match | null {
   }
 }
 
+/** Wind in words for the status line: "calm", "3 right". */
+export function windWords(wind: number): string {
+  return wind === 0 ? "calm" : `${Math.abs(wind)} ${wind > 0 ? "right" : "left"}`;
+}
+
 function turnText(m: Match): string {
   const last = m.lastShots[m.turn];
   if (!last) return `${NAMES[m.turn]} to fire.`;
   const a = last.aim.angle;
   const angle = a === 90 ? "90°" : a < 90 ? `${a}° right` : `${180 - a}° left`;
-  return `${NAMES[m.turn]} to fire. Last shot: ${angle}, power ${last.aim.power}${last.off ? ", off the field" : ""}.`;
+  const weapon = last.weapon ? `${weaponIn(m.rules, last.weapon)?.name ?? last.weapon}, ` : "";
+  // The wind it flew in, and what it is now, when that changed: the feedback stays honest as the wind moves.
+  const wind = last.wind === undefined ? "" : last.wind === m.wind ? `, wind ${windWords(last.wind)} (same now)` : `, wind ${windWords(last.wind)} (now ${windWords(m.wind)})`;
+  return `${NAMES[m.turn]} to fire. Last shot: ${weapon}${angle}, power ${last.aim.power}${wind}${last.off ? ", off the field" : ""}.`;
 }
 
 function endText(m: Match): string {
@@ -173,7 +183,7 @@ export function useBlastRadius() {
     if (phase !== "aim") return;
     const shooter = match.turn;
     sim.current = { sim: fireShot(match, aim), kind: "shot", shooter };
-    setMessage(`${NAMES[shooter]} fires.`);
+    setMessage(match.rules.arsenal.length > 1 ? `${NAMES[shooter]} fires the ${sim.current.sim.weapon.name}.` : `${NAMES[shooter]} fires.`);
     setPhase("shot");
     bump();
   }, [phase, match, aim]);
@@ -212,6 +222,13 @@ export function useBlastRadius() {
     nudge: (angle: number, power: number) => phase === "aim" && setAimState((a) => clampAim({ angle: a.angle + angle, power: a.power + power })),
     fire,
     edit,
+    /** The current player's weapon, and choosing another (between shots only). */
+    weapon: match.weapons[match.turn],
+    setWeapon: (id: string) => {
+      if (phase !== "aim") return;
+      chooseWeapon(match, id);
+      bump();
+    },
     /** Start a new match; asks first if one is under way. */
     requestNewMatch: (preset: PresetChoice = choice) => {
       if (preset !== choice) setChoice(preset);

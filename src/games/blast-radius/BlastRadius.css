@@ -387,6 +387,50 @@
   color: var(--void);
 }
 
+/* The weapon: one button that steps through the arsenal, showing the current one. */
+.br-controls--arsenal {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  grid-template-areas: "weapon angle power fire";
+}
+
+.br-weapon {
+  grid-area: weapon;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  /* Wide enough for the longest name, so cycling doesn't shift the other controls. */
+  min-width: 8.5rem;
+  min-height: 44px;
+  padding: 0 0.7rem 0 0.55rem;
+  touch-action: manipulation;
+}
+
+.br-weapon__icon {
+  flex: none;
+  color: var(--orange);
+}
+
+.br-weapon:disabled .br-weapon__icon {
+  color: inherit;
+}
+
+.br-weapon__value {
+  flex: 1;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.br-weapon__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+}
+
 /*
  * Narrow screens: angle and power stacked, Fire beside them filling both
  * rows. The power slider goes: dragging on the field does broad changes,
@@ -404,6 +448,41 @@
       "angle fire"
       "power fire";
     gap: 0.4rem 0.5rem;
+  }
+
+  .br-controls--arsenal {
+    grid-template-areas:
+      "angle weapon"
+      "power fire";
+  }
+
+  /* A narrow cell: the icon above the name, so the whole name fits. */
+  .br-weapon {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.1rem;
+    min-width: 0;
+    padding: 0.2rem 0.3rem;
+  }
+
+  .br-weapon__icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .br-weapon__value {
+    flex: none;
+    align-items: center;
+    max-width: 100%;
+  }
+
+  .br-weapon__name {
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+  }
+
+  .br-weapon .br-ctl__cap {
+    display: none;
   }
 
   .br-ctl {
@@ -598,6 +677,18 @@
     gap: 0.35rem;
   }
 
+  .br-controls--arsenal {
+    grid-template-areas:
+      "weapon"
+      "angle"
+      "power"
+      "fire";
+  }
+
+  .br-weapon .br-ctl__cap {
+    display: none;
+  }
+
   .br-ctl {
     gap: 0.25rem;
   }
@@ -660,6 +751,41 @@
       "angle fire"
       "power fire";
     gap: 0.35rem;
+  }
+
+  .br-controls--arsenal {
+    grid-template-areas:
+      "angle weapon"
+      "power fire";
+  }
+
+  /* A narrow cell: the icon above the name, so the whole name fits. */
+  .br-weapon {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.1rem;
+    min-width: 0;
+    padding: 0.2rem 0.3rem;
+  }
+
+  .br-weapon__icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .br-weapon__value {
+    flex: none;
+    align-items: center;
+    max-width: 100%;
+  }
+
+  .br-weapon__name {
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+  }
+
+  .br-weapon .br-ctl__cap {
+    display: none;
   }
 
   .br-fire {

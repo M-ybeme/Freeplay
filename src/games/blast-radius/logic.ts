@@ -1,6 +1,6 @@
 import { deriveSeed, makeRng } from "./rng";
 import { DAMAGE_CAUSES, MAX_WIND, runShot, startSettle, startShot, type Aim, type ShotSim } from "./shot";
-import { CLASSIC_RULES, CURRENT_RULES, isRulesId, rulesFor, type Rules, type RulesId } from "./rules";
+import { CLASSIC_RULES, CURRENT_RULES, isRulesId, rulesFor, weaponIn, type Rules, type RulesId } from "./rules";
 import { placeTank, type PlayerId, type Tank } from "./tanks";
 import { PRESETS, REINFORCED, ROCK, SOIL, addCircle, carveCapsule, carveCircle, generateBattlefield, type Preset, type Rect, type Terrain } from "./terrain";
 
@@ -31,7 +31,8 @@ export type TerrainEdit =
 /** Materials the development tools can add. */
 export const EDIT_MATERIALS: readonly number[] = [SOIL, ROCK, REINFORCED];
 
-export type LogEntry = { kind: "shot"; angle: number; power: number } | { kind: "edit"; edit: TerrainEdit };
+/** A shot; `weapon` is the weapon's id, given whenever the rules offer a choice. */
+export type LogEntry = { kind: "shot"; angle: number; power: number; weapon?: string } | { kind: "edit"; edit: TerrainEdit };
 
 /**
  * What a player's last shot did, shown on their next turn so a miss tells
@@ -45,6 +46,16 @@ export interface LastShot {
   at: { x: number; y: number } | null;
   /** Which side it left the field by: -1 left, 1 right, 0 it didn't. */
   off: -1 | 0 | 1;
+  /**
+   * Rules with a choice of weapons (3+) also note the weapon, the wind it
+   * flew in, where every part of it burst (a Scatter fan has several) and
+   * where a Scatter shell split. `at` is then the middle fragment's burst,
+   * the one that followed the shell's own path.
+   */
+  weapon?: string;
+  wind?: number;
+  bursts?: { x: number; y: number }[];
+  split?: { x: number; y: number };
 }
 
 export interface Match {
@@ -62,13 +73,15 @@ export interface Match {
   wind: number;
   /** Each player's last aim, so their next turn starts from it. */
   aims: [Aim, Aim];
+  /** Each player's chosen weapon (an id from the rules' arsenal); kept between turns like the aim. */
+  weapons: [string, string];
   /** Each player's last shot, for feedback on their next turn. */
   lastShots: [LastShot | null, LastShot | null];
   winner: Winner;
   log: LogEntry[];
 }
 
-/** Wind for a turn: calm sometimes, mostly light, now and then strong. Same seed and turn, same wind. */
+/** Classic wind (rules 1-2), fresh every turn: calm sometimes, mostly light, now and then strong. Same seed and turn, same wind. */
 export function windFor(seed: number, turnNumber: number): number {
   const rng = makeRng(deriveSeed(seed, 5000 + turnNumber));
   if (rng() < 0.15) return 0;
@@ -76,8 +89,40 @@ export function windFor(seed: number, turnNumber: number): number {
   return rng() < 0.5 ? -strength : strength;
 }
 
+/*
+ * The evolving wind (rules 3+): it starts light and each turn moves at
+ * most two points from where it was, usually by one or not at all, and
+ * leans back towards calm the stronger it gets. So the wind for your next
+ * shot is near the wind for this one, but not the same: two turns on it
+ * has usually moved 0-2 points. Same seed, same winds.
+ */
+
+/** The wind at the start of a match under the evolving wind. */
+export function firstWind(seed: number): number {
+  const rng = makeRng(deriveSeed(seed, 6000));
+  return Math.round((rng() * 2 - 1) * 4);
+}
+
+/** The wind for turn `turnNumber` (1+) given the turn before's. */
+export function nextWind(seed: number, turnNumber: number, prev: number): number {
+  const rng = makeRng(deriveSeed(seed, 6000 + turnNumber));
+  const r = rng();
+  const size = r < 0.38 ? 0 : r < 0.86 ? 1 : 2;
+  if (size === 0) return prev;
+  // Leaning back towards calm: at full strength only 1 in 6 steps go further.
+  const up = rng() < 0.5 - (prev / MAX_WIND) * 0.34;
+  return Math.max(-MAX_WIND, Math.min(MAX_WIND, prev + (up ? size : -size)));
+}
+
+/** The evolving wind for any turn, worked out from the start. */
+export function windWalk(seed: number, turnNumber: number): number {
+  let w = firstWind(seed);
+  for (let n = 1; n <= turnNumber; n++) w = nextWind(seed, n, w);
+  return w;
+}
+
 export function newMatch(seed: number, choice: PresetChoice = "random", rules: Rules = CURRENT_RULES): Match {
-  const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock });
+  const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock, outcrops: rules.outcrops });
   return {
     rules,
     seed,
@@ -87,8 +132,9 @@ export function newMatch(seed: number, choice: PresetChoice = "random", rules: R
     tanks: b.spawns.map((x, i) => placeTank(b.terrain, i as PlayerId, x)),
     turn: 0,
     turnNumber: 0,
-    wind: windFor(seed, 0),
+    wind: rules.wind === "walk" ? firstWind(seed) : windFor(seed, 0),
     aims: [{ ...DEFAULT_AIMS[0] }, { ...DEFAULT_AIMS[1] }],
+    weapons: [rules.arsenal[0].id, rules.arsenal[0].id],
     lastShots: [null, null],
     winner: null,
     log: [],
@@ -105,31 +151,56 @@ export function clampAim(aim: Aim): Aim {
   return { angle: Math.max(0, Math.min(180, Math.round(aim.angle))), power: Math.max(1, Math.min(100, Math.round(aim.power))) };
 }
 
-/** The current player fires. The shot plays out on the match's own ground and tanks. */
-export function fire(match: Match, aim: Aim): ShotSim {
-  const a = clampAim(aim);
-  match.aims[match.turn] = a;
-  match.log.push({ kind: "shot", angle: a.angle, power: a.power });
-  return startShot(match.terrain, match.tanks, match.turn, a, match.wind, undefined, match.rules);
+/** Chooses the current player's weapon (ignored if the rules don't have it). */
+export function chooseWeapon(match: Match, id: string): void {
+  if (weaponIn(match.rules, id)) match.weapons[match.turn] = id;
 }
 
-/** Where a finished shot came down, for the shooter's next turn. */
-export function lastShotOf(sim: ShotSim, aim: Aim): LastShot {
-  const explode = sim.events.find((e) => e.kind === "explode");
-  if (explode) return { aim: { ...aim }, at: { x: explode.x, y: explode.y }, off: 0 };
-  const leave = sim.events.find((e) => e.kind === "leave");
-  if (leave) return { aim: { ...aim }, at: { x: leave.x, y: leave.y }, off: leave.x < sim.terrain.w / 2 ? -1 : 1 };
-  return { aim: { ...aim }, at: null, off: 0 };
+/**
+ * The current player fires their chosen weapon (or `weapon`, if given and
+ * in the rules). The shot plays out on the match's own ground and tanks.
+ */
+export function fire(match: Match, aim: Aim, weapon?: string): ShotSim {
+  const a = clampAim(aim);
+  match.aims[match.turn] = a;
+  if (weapon !== undefined) chooseWeapon(match, weapon);
+  const w = weaponIn(match.rules, match.weapons[match.turn]) ?? match.rules.arsenal[0];
+  // Logs of rules without a choice stay exactly as they were written.
+  match.log.push(match.rules.arsenal.length > 1 ? { kind: "shot", angle: a.angle, power: a.power, weapon: w.id } : { kind: "shot", angle: a.angle, power: a.power });
+  return startShot(match.terrain, match.tanks, match.turn, a, match.wind, w, match.rules);
+}
+
+/** Where a finished shot came down, for the shooter's next turn. `detail` adds what rules 3+ note (see LastShot). */
+export function lastShotOf(sim: ShotSim, aim: Aim, detail = false): LastShot {
+  const base = ((): LastShot => {
+    const bursts = sim.events.filter((e) => e.kind === "explode");
+    if (detail && sim.weapon.split) {
+      // The middle of the fan followed the shell's own path.
+      const mid = (sim.weapon.split.count - 1) / 2;
+      const centre = bursts.find((e) => e.frag === mid);
+      if (centre) return { aim: { ...aim }, at: { x: centre.x, y: centre.y }, off: 0 };
+    }
+    const explode = bursts[0];
+    if (explode) return { aim: { ...aim }, at: { x: explode.x, y: explode.y }, off: 0 };
+    const leave = sim.events.find((e) => e.kind === "leave");
+    if (leave) return { aim: { ...aim }, at: { x: leave.x, y: leave.y }, off: leave.x < sim.terrain.w / 2 ? -1 : 1 };
+    return { aim: { ...aim }, at: null, off: 0 };
+  })();
+  if (!detail) return base;
+  const out: LastShot = { ...base, weapon: sim.weapon.id, wind: sim.wind, bursts: sim.events.flatMap((e) => (e.kind === "explode" ? [{ x: e.x, y: e.y }] : [])) };
+  const split = sim.events.find((e) => e.kind === "split");
+  if (split) out.split = { x: split.x, y: split.y };
+  return out;
 }
 
 /** After a shot has finished: note what it did, then decide the match, or pass the turn and change the wind. */
 export function finishTurn(match: Match, sim: ShotSim): void {
-  match.lastShots[match.turn] = lastShotOf(sim, match.aims[match.turn]);
+  match.lastShots[match.turn] = lastShotOf(sim, match.aims[match.turn], match.rules.arsenal.length > 1);
   match.winner = winnerOf(match.tanks);
   if (match.winner !== null) return;
   match.turn = match.turn === 0 ? 1 : 0;
   match.turnNumber += 1;
-  match.wind = windFor(match.seed, match.turnNumber);
+  match.wind = match.rules.wind === "walk" ? nextWind(match.seed, match.turnNumber, match.wind) : windFor(match.seed, match.turnNumber);
 }
 
 /** Applies a development edit and returns the settling it causes, or null if nothing changed. */
@@ -161,7 +232,10 @@ function list(parts: string[]): string {
 export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
   const out: string[] = [];
   const who = (id: PlayerId) => (id === shooter ? `${NAMES[id]} (self)` : NAMES[id]);
-  if (sim.events.some((e) => e.kind === "leave")) out.push("The shell flew off the field.");
+  const left = sim.events.filter((e) => e.kind === "leave").length;
+  const fragments = sim.events.some((e) => e.kind === "split");
+  if (left > 0 && fragments) out.push(left === 1 ? "A fragment flew off the field." : `${left} fragments flew off the field.`);
+  else if (left > 0) out.push("The shell flew off the field.");
   else if (sim.events.some((e) => e.kind === "fizzle")) out.push("The shell never came down.");
   const explode = sim.events.find((e) => e.kind === "explode");
   const totals = sim.tanks.map(() => Object.fromEntries(DAMAGE_CAUSES.map((c) => [c, 0])) as Record<(typeof DAMAGE_CAUSES)[number], number>);
@@ -210,13 +284,15 @@ function isEdit(e: unknown): e is TerrainEdit {
 
 export function isSavedMatch(v: unknown): v is SavedMatch {
   const s = v as SavedMatch;
+  if (!s || !(s.version === 1 || (s.version === 2 && isRulesId(s.rules)))) return false;
+  const rules = rulesOf(s);
+  const shotOk = (e: { angle: unknown; power: unknown; weapon?: unknown }) =>
+    Number.isFinite(e.angle) && Number.isFinite(e.power) && (e.weapon === undefined || (typeof e.weapon === "string" && weaponIn(rules, e.weapon) !== undefined));
   return (
-    !!s &&
-    (s.version === 1 || (s.version === 2 && isRulesId(s.rules))) &&
     Number.isInteger(s.seed) &&
     (s.choice === "random" || (PRESETS as readonly string[]).includes(s.choice)) &&
     Array.isArray(s.log) &&
-    s.log.every((e) => (e?.kind === "shot" ? Number.isFinite(e.angle) && Number.isFinite(e.power) : e?.kind === "edit" && isEdit(e.edit)))
+    s.log.every((e) => (e?.kind === "shot" ? shotOk(e) : e?.kind === "edit" && isEdit(e.edit)))
   );
 }
 
@@ -226,7 +302,7 @@ export function restore(saved: SavedMatch): Match {
   for (const entry of saved.log) {
     if (match.winner !== null) break;
     if (entry.kind === "shot") {
-      const sim = runShot(fire(match, { angle: entry.angle, power: entry.power }));
+      const sim = runShot(fire(match, { angle: entry.angle, power: entry.power }, entry.weapon));
       finishTurn(match, sim);
     } else {
       const sim = applyEdit(match, entry.edit);

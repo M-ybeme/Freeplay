@@ -1,13 +1,14 @@
 import { CLASSIC_RULES, type Rules } from "./rules";
 import { DT, checkSupport, distanceToTank, muzzle, nearestPointOnTank, stepTanks, tankContains, type PlayerId, type Tank } from "./tanks";
-import { carveBlast, carveCircle, coverBetween, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
+import { AIR, carveBlast, carveCapsule, carveCircle, cellAt, coverBetween, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
 import { STANDARD_SHELL, type Weapon } from "./weapons";
 
 /*
- * One shot, from launch until everything it set off has stopped: the
- * shell's flight, the explosion and its damage, the hole it leaves, and
- * any tank that then falls (with fall damage). The turn only moves on
- * once a shot is `done`.
+ * One shot, from launch until everything it set off has stopped: every
+ * projectile's flight (a Scatter shell becomes five fragments, a Spike
+ * bores into the ground), each explosion and its damage, the holes they
+ * leave, and any tank that then falls (with fall damage). The turn only
+ * moves on once a shot is `done`: every projectile gone, every tank still.
  *
  * It advances in fixed steps of DT. The screen plays those same steps in
  * real time; tests and (later) the computer player run them all at once.
@@ -27,6 +28,8 @@ export const LEAVE_MARGIN = 60;
 export const MAX_FLIGHT = 20;
 /** Shells hit a tank when they pass within this many cells of its box. */
 export const SHELL_RADIUS = 1.5;
+/** Radius of the tunnel a boring projectile leaves behind it. */
+export const BORE_RADIUS = 2;
 
 export interface Aim {
   /** Degrees: 0 points right, 90 straight up, 180 left. */
@@ -43,6 +46,14 @@ export interface Shell {
   owner: PlayerId;
   /** False until the shell has cleared its own tank, so it can't hit it on the way out. */
   armed: boolean;
+  /** What it is; the shot's weapon if not given. */
+  weapon?: Weapon;
+  /** Wind on it as an acceleration, cells/s²; the shot's if not given. */
+  windAccel?: number;
+  /** Its place in a Scatter fan (0 = leftmost), for fragments. */
+  frag?: number;
+  /** While boring through ground: path cost left, and where the tunnel began. */
+  bore?: { left: number; fromX: number; fromY: number };
 }
 
 export const DAMAGE_CAUSES = ["direct", "blast", "fall"] as const;
@@ -50,7 +61,9 @@ export type DamageCause = (typeof DAMAGE_CAUSES)[number];
 
 export type ShotEvent =
   | { t: number; kind: "launch"; x: number; y: number }
-  | { t: number; kind: "explode"; x: number; y: number; radius: number; direct: PlayerId | null }
+  | { t: number; kind: "explode"; x: number; y: number; radius: number; direct: PlayerId | null; frag?: number }
+  | { t: number; kind: "split"; x: number; y: number; count: number }
+  | { t: number; kind: "bore"; x0: number; y0: number; x1: number; y1: number }
   | { t: number; kind: "damage"; id: PlayerId; amount: number; cause: DamageCause }
   | { t: number; kind: "land"; id: PlayerId; distance: number }
   | { t: number; kind: "leave"; x: number; y: number }
@@ -63,9 +76,11 @@ export interface ShotSim {
   weapon: Weapon;
   /** The rules the match is played with: how blasts treat materials. */
   rules: Rules;
-  /** Wind as an acceleration, cells/s². */
+  /** Wind strength (-MAX_WIND to MAX_WIND) and, for the shot's weapon, as an acceleration, cells/s². */
+  wind: number;
   windAccel: number;
-  shell: Shell | null;
+  /** Everything still in flight (or boring), in a fixed order. */
+  shells: Shell[];
   time: number;
   phase: "flight" | "settle" | "done";
   events: ShotEvent[];
@@ -130,8 +145,9 @@ export function startShot(terrain: Terrain, tanks: Tank[], shooter: PlayerId, ai
     tanks,
     weapon,
     rules,
+    wind,
     windAccel: wind * WIND_ACCEL * weapon.windScale,
-    shell,
+    shells: [shell],
     time: 0,
     phase: "flight",
     events: [{ t: 0, kind: "launch", x: shell.x, y: shell.y }],
@@ -143,7 +159,7 @@ export function startShot(terrain: Terrain, tanks: Tank[], shooter: PlayerId, ai
 /** A sim with nothing in flight: ground already changed, tanks settling (the debug tools use this). */
 export function startSettle(terrain: Terrain, tanks: Tank[], rules: Rules = CLASSIC_RULES): ShotSim {
   checkSupport(terrain, tanks);
-  return { terrain, tanks, weapon: STANDARD_SHELL, rules, windAccel: 0, shell: null, time: 0, phase: "settle", events: [], dirty: null, startHealth: tanks.map((t) => t.health) };
+  return { terrain, tanks, weapon: STANDARD_SHELL, rules, wind: 0, windAccel: 0, shells: [], time: 0, phase: "settle", events: [], dirty: null, startHealth: tanks.map((t) => t.health) };
 }
 
 function hurt(sim: ShotSim, tank: Tank, amount: number, cause: DamageCause): void {
@@ -169,10 +185,14 @@ export function coverFor(terrain: Terrain, tank: Tank, x: number, y: number, rul
   return coverBetween(terrain, x, y, p.x, p.y, rules.blast.shield);
 }
 
-function explode(sim: ShotSim, x: number, y: number, direct: PlayerId | null): void {
-  const w = sim.weapon;
+/** Hard ground's resistance as a weapon with `pierce` feels it. */
+function felt(resist: readonly number[], pierce = 0): readonly number[] {
+  return pierce > 0 ? resist.map((r) => r * (1 - pierce)) : resist;
+}
+
+function explode(sim: ShotSim, x: number, y: number, direct: PlayerId | null, w: Weapon = sim.weapon, frag?: number): void {
   const blast = sim.rules.blast;
-  sim.events.push({ t: sim.time, kind: "explode", x, y, radius: w.crater, direct });
+  sim.events.push(frag === undefined ? { t: sim.time, kind: "explode", x, y, radius: w.crater, direct } : { t: sim.time, kind: "explode", x, y, radius: w.crater, direct, frag });
   if (!blast) {
     // Classic rules: round crater, no cover (frozen; see rules.ts).
     sim.dirty = unionRect(sim.dirty, carveCircle(sim.terrain, x, y, w.crater));
@@ -187,24 +207,143 @@ function explode(sim: ShotSim, x: number, y: number, direct: PlayerId | null): v
       if (tank.id === direct) hurt(sim, tank, w.directDamage, "direct");
       else hurt(sim, tank, blastDamage(distanceToTank(tank, x, y) + coverFor(sim.terrain, tank, x, y, sim.rules), w), "blast");
     }
-    sim.dirty = unionRect(sim.dirty, carveBlast(sim.terrain, x, y, w.crater, blast.resist));
+    sim.dirty = unionRect(sim.dirty, carveBlast(sim.terrain, x, y, w.crater, felt(blast.resist, w.pierce)));
   }
   checkSupport(sim.terrain, sim.tanks);
+}
+
+/** One step for one projectile: what's still flying afterwards (none, itself, or its fragments). */
+function stepProjectile(sim: ShotSim, shell: Shell): Shell[] {
+  const w = shell.weapon ?? sim.weapon;
+  if (shell.bore) return boreStep(sim, shell, w);
+  const vy0 = shell.vy;
+  const hit = flightStep(shell, sim.terrain, sim.tanks, shell.windAccel ?? sim.windAccel);
+  if (hit) {
+    if (hit.kind === "leave") {
+      sim.events.push({ t: sim.time, kind: "leave", x: hit.x, y: hit.y });
+      return [];
+    }
+    if (hit.kind === "ground" && w.bore) {
+      shell.x = hit.x;
+      shell.y = hit.y;
+      shell.bore = { left: w.bore, fromX: hit.x, fromY: hit.y };
+      return [shell];
+    }
+    explode(sim, hit.x, hit.y, hit.kind === "tank" ? hit.id : null, w, shell.frag);
+    return [];
+  }
+  // At the top of its arc (it stops rising), a Scatter shell splits.
+  if (w.split && vy0 <= 0 && shell.vy > 0) return split(sim, shell, w.split);
+  return [shell];
+}
+
+/** A Scatter shell becomes a fan of fragments where it is (see Weapon.split). */
+function split(sim: ShotSim, shell: Shell, s: NonNullable<Weapon["split"]>): Shell[] {
+  sim.events.push({ t: sim.time, kind: "split", x: shell.x, y: shell.y, count: s.count });
+  // Across the path: at right angles to the way the shell is going.
+  const speed = Math.hypot(shell.vx, shell.vy) || 1;
+  const nx = -shell.vy / speed;
+  const ny = shell.vx / speed;
+  const out: Shell[] = [];
+  for (let k = 0; k < s.count; k++) {
+    const kick = (k - (s.count - 1) / 2) * s.spread;
+    out.push({
+      x: shell.x,
+      y: shell.y,
+      vx: shell.vx + kick * nx,
+      vy: shell.vy + kick * ny,
+      owner: shell.owner,
+      armed: true,
+      weapon: s.fragment,
+      windAccel: sim.wind * WIND_ACCEL * s.fragment.windScale,
+      frag: k,
+    });
+  }
+  return out;
+}
+
+/**
+ * A step of boring through the ground: it keeps moving (gravity, but no
+ * wind underground), paying each cell's cost from what it has left, and
+ * bursts when that runs out, at the field's floor, or on reaching a tank.
+ * If it comes out into the open it flies on, its speed cut in proportion
+ * to what it spent. Its path is measured on the ground as it was; the
+ * tunnel is cut once the bore is over.
+ */
+function boreStep(sim: ShotSim, shell: Shell, w: Weapon): Shell[] {
+  const bore = shell.bore!;
+  const t = sim.terrain;
+  const resist = felt(sim.rules.blast?.resist ?? [], w.pierce);
+  shell.vy += GRAVITY * DT;
+  const x0 = shell.x;
+  const y0 = shell.y;
+  const x1 = x0 + shell.vx * DT;
+  const y1 = y0 + shell.vy * DT;
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const n = Math.max(1, Math.ceil(len * 2));
+  const cutTunnel = (x: number, y: number) => {
+    sim.events.push({ t: sim.time, kind: "bore", x0: bore.fromX, y0: bore.fromY, x1: x, y1: y });
+    sim.dirty = unionRect(sim.dirty, carveCapsule(t, bore.fromX, bore.fromY, x, y, BORE_RADIUS));
+  };
+  for (let i = 1; i <= n; i++) {
+    const x = x0 + ((x1 - x0) * i) / n;
+    const y = y0 + ((y1 - y0) * i) / n;
+    if (x < -LEAVE_MARGIN || x > t.w + LEAVE_MARGIN) {
+      cutTunnel(x, y);
+      sim.events.push({ t: sim.time, kind: "leave", x, y });
+      return [];
+    }
+    for (const tank of sim.tanks) {
+      if (tank.id === shell.owner && !shell.armed) continue;
+      if (tankContains(tank, x, y, SHELL_RADIUS)) {
+        cutTunnel(x, y);
+        explode(sim, x, y, tank.id, w, shell.frag);
+        return [];
+      }
+    }
+    if (y >= t.h) {
+      cutTunnel(x, t.h - 0.5);
+      explode(sim, x, t.h - 0.5, null, w, shell.frag);
+      return [];
+    }
+    const m = cellAt(t, x, y);
+    if (m === AIR) {
+      // Through: out into the open, slowed.
+      cutTunnel(x, y);
+      const k = Math.max(0, bore.left) / w.bore!;
+      shell.vx *= k;
+      shell.vy *= k;
+      shell.x = x;
+      shell.y = y;
+      shell.bore = undefined;
+      return [shell];
+    }
+    bore.left -= (len / n) * (1 + (resist[m] ?? 0));
+    if (bore.left <= 0) {
+      cutTunnel(x, y);
+      explode(sim, x, y, null, w, shell.frag);
+      return [];
+    }
+  }
+  shell.x = x1;
+  shell.y = y1;
+  return [shell];
 }
 
 /** One fixed step. */
 export function stepShot(sim: ShotSim): void {
   if (sim.phase === "done") return;
   sim.time += DT;
-  if (sim.phase === "flight" && sim.shell) {
-    const hit = flightStep(sim.shell, sim.terrain, sim.tanks, sim.windAccel);
-    if (hit) {
-      sim.shell = null;
-      sim.phase = "settle";
-      if (hit.kind === "leave") sim.events.push({ t: sim.time, kind: "leave", x: hit.x, y: hit.y });
-      else explode(sim, hit.x, hit.y, hit.kind === "tank" ? hit.id : null);
-    } else if (sim.time >= MAX_FLIGHT) {
-      sim.shell = null;
+  if (sim.phase === "flight") {
+    // Each projectile in turn, in a fixed order; a blast changes the ground
+    // for the ones after it in the same step. Fragments take their
+    // carrier's place in the order.
+    const next: Shell[] = [];
+    for (const shell of sim.shells) for (const s of stepProjectile(sim, shell)) next.push(s);
+    sim.shells = next;
+    if (sim.shells.length === 0) sim.phase = "settle";
+    else if (sim.time >= MAX_FLIGHT) {
+      sim.shells = [];
       sim.phase = "settle";
       sim.events.push({ t: sim.time, kind: "fizzle" });
     }

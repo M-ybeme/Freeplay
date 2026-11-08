@@ -62,7 +62,7 @@ function removed(before: Terrain, after: Terrain): number {
  */
 function shellAt(t: Terrain, tanks: Tank[], x: number, y: number, vx: number, vy: number, rules: Rules = RULES_2): ShotSim {
   const sim = startShot(t, tanks, 0, { angle: 90, power: 1 }, 0, STANDARD_SHELL, rules);
-  sim.shell = { x, y, vx, vy, owner: 0, armed: true };
+  sim.shells = [{ x, y, vx, vy, owner: 0, armed: true }];
   return runShot(sim);
 }
 
@@ -324,8 +324,8 @@ describe("rock in the battlefield", () => {
 });
 
 describe("rules and saves", () => {
-  it("new matches use the new rules and save as version 2", () => {
-    const m = newMatch(12, "rolling");
+  it("rules 2 matches have rock and save as version 2 with their rules", () => {
+    const m = newMatch(12, "rolling", RULES_2);
     expect(m.rules).toBe(RULES_2);
     expect(count(m.terrain, ROCK)).toBeGreaterThan(0);
     const s = saveOf(m);
@@ -348,7 +348,7 @@ describe("rules and saves", () => {
   });
 
   it("a match under the new rules replays exactly as it was played", () => {
-    const live: Match = newMatch(808, "cliffs");
+    const live: Match = newMatch(808, "cliffs", RULES_2);
     const play = (angle: number, power: number) => finishTurn(live, runShot(fire(live, { angle, power })));
     play(50, 78);
     const s = applyEdit(live, { kind: "dirt", x: 640, y: 250, r: 12, material: REINFORCED });
