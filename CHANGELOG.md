@@ -16,6 +16,39 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `40d4b28` — Add Blast Radius (playable two-player artillery, standard shell)
+
+- Turn-based artillery for two players on one device, built in phases;
+  this is Phase 3 (a complete match with the standard shell). Still
+  marked "in development" on its home card and has no icon yet.
+- Battlefield: a 1200×600 grid of dirt cells generated from a seed
+  (mulberry32) in six presets — rolling, flats, mountains, valley,
+  cliffs (terraces with undercuts), badlands. Spawns sit on levelled
+  pads in mirrored zones; a map whose spawns differ by more than 30% of
+  the height is regenerated from a derived seed. Craters and tunnels
+  keep their shape — no automatic slumping.
+- Physics is fixed-step (1/120 s) and deterministic: `advance` turns any
+  frame time into whole steps, so outcomes don't depend on frame rate
+  (tested at 30/60/144 fps and jittered frames, and in a browser at a
+  6× slowed CPU). The same `runShot` drives play, tests, saved-match
+  replay and, later, the computer opponent. A turn only passes once the
+  shell, crater, falls and damage have all finished.
+- Tanks tilt and fall but never slide. Their hit box is the drawn shape
+  exactly (true scale, no enlarged phone sprites). Standard shell: 60 on
+  a direct hit, up to 45 from the blast with linear falloff. Falls are
+  free up to 8 cells, then 0.6 per cell (capped at 50) — originally 24
+  cells, but measurement showed a single shell never drops a tank more
+  than 18, so falls could never hurt.
+- Map reach was measured rather than assumed: across 150 maps both
+  players can always land a direct hit and deal 20+, calm or windy,
+  while only 0.1–3.6% of aims do — no easy shots, no unwinnable maps.
+- Matches are saved as seed + shot log and replayed on load.
+- Development terrain tools (craters, tunnels, dirt, seed loader) exist
+  only in dev builds, are off by default, and disable Fire while on.
+- Deferred: landscape phone layout and touch power (Phase 4), more
+  weapons (5), computer opponent (6), visual polish (7), balance (8 —
+  two direct hits currently end a match).
+
 ## `2fdc8f5` — Add 8-Ball
 
 - Standard 8-ball against the computer or a second player on one device.
