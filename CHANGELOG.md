@@ -16,6 +16,35 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `76ca33b` — Blast Radius: terrain materials, blast resistance, cover and versioned rules
+
+- Phase 5a of the tactical redesign. Each terrain cell is now a material:
+  air, soil (the old dirt id, unchanged), rock and reinforced ground.
+- Craters are cut by path cost: a cell goes if the blast can reach it
+  within its crater radius, counting distance plus each hard cell's extra
+  resistance along the way. Soil adds nothing, so a blast in soil is
+  exactly the old round crater (tested cell for cell); one standard shell
+  removes 1,432 soil cells but 120 of rock and 32 of reinforced, and a
+  boulder spares the soil behind it.
+- Blast damage counts the material between blast and tank as extra
+  distance (cover: soil 1, rock 3, reinforced 6 per cell). It is measured
+  on the ground as it stood before the blast, then the crater is cut; all
+  cells to remove are found before any is removed, so visiting order can't
+  matter; a later blast sees the ground the earlier one left. Shell into a
+  6-cell wall with a tank behind: none 27, soil 21, rock 11, reinforced 0.
+- New maps get rock (veins, boulders, a rocky floor; rockier mountains
+  and cliffs, near-soil flats) from its own random stream after the shape
+  and spawns are fixed, with the same soil margin round both spawns.
+  Materials differ in brightness and coarse texture, not hue alone.
+- Rules are versioned (`rules.ts`): classic (id 1) and rules 2. Version 1
+  saves keep playing, and saving, on the classic rules; new matches save
+  as version 2 with their rules id. `golden.test.ts` replays fixtures of
+  each (classic ones recorded before any code changed) and fails if
+  history moves; tuning means a new rules id, never editing an old one.
+- Measured at 6x CPU throttling: worst-case blast in mixed hard ground
+  2.6 ms (radius 30), a match start with rock 82 ms, a 30-shot save
+  restored in 171 ms. Dev builds gain rock and steel brushes.
+
 ## `3260c97` — Blast Radius: responsive layouts, drag aiming and last-shot feedback
 
 - Phase 4 of Blast Radius. The play area (players, field, controls,
