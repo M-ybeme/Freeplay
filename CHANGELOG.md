@@ -16,6 +16,67 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `51ce124` — Blast Radius: round 0, hidden deployment with starting gems
+
+- Phase 5e. Rules 6 (now current) opens every match with round 0. Each
+  player starts with 8 gems (provisional; a match can set its own, saved
+  with it for a future Custom Duel) and, in private, sets up anywhere in
+  their own territory (the outer 40% of their side; the two never
+  overlap), buys and builds. Player 1 deploys behind a cover screen, then
+  Player 2 on the untouched field; both are revealed together ("Revealed.
+  P1: a bunker. P2: a wall.") and the battle starts. Nothing of Player 1's
+  draft is in the match while Player 2 decides (tested, and checked in the
+  browser including a reload mid-deployment); the only trace is the save in
+  localStorage, readable with devtools on a shared device.
+- A deployment is one log entry per player: where the tank goes, then buys
+  and builds in order (`deploy.ts`, on a small "camp" so the same code
+  checks a draft on a private copy, applies the final orders, and can serve
+  a computer opponent later). Drafts that build nothing share the ground
+  instead of copying it. Saves replay exactly, mid-deployment too; rules
+  1-5 golden fixtures are unchanged and rules 6 has its own.
+- Emplacements must be inside the territory, on something solid and no
+  steeper than 0.35 rad. The tank can be moved after building: walls and
+  earthworks stay where they were put and every order is re-checked at each
+  step; if they no longer hold, the tank goes on to the next column where
+  they do (so it can be set up past its own wall, never into it). A bunker
+  is built round the tank, so it holds it in place until undone (a bunker
+  order must be at the tank's column, so a save can't move it). Undo
+  removes the last buy or build. Keys: arrows, B, 1-3, Space, Enter (Ready),
+  Z (undo).
+- Investigated before committing (simulations against the attacking bot,
+  12 maps, both sides, three aim-noise seeds shared by every pairing):
+  against an opponent who bought nothing, an earthwork won 40-32, a wall
+  43-29 and a bunker 60-12 (none v none: 21-15, the first-shot edge). The
+  earlier "earthwork wins as often as a bunker" (19-5 v 19-4) came from aim
+  noise that differed between pairings and from two wins where the ground
+  refused the earthwork. Measured directly with an exhaustive aim search on
+  the same positions, the best expected damage against each structure is
+  95% (earthwork), 87% (wall) and 60% (bunker) of an open tank's, and the
+  window of aims dealing 20+ shrinks to 78%, 61% and 22% (no Scatter aim
+  does 20 to a bunkered tank). The bot finds 83-89% of the best shot
+  whatever is built, so the ranking is the game's, not the bot's. No
+  structure gets in the way of its owner's reply. No rebalancing: these are
+  a baseline until premium weapons and an economic AI exist.
+- No match can stall: a shot is never refused and rules 5+ end at turn 60
+  (tested with a player who only ever fires uselessly). Against the cliffs
+  seed 7 bunker the bot's search can still come back empty; the simulation
+  harness now widens it and then lobs a Mortar at the enemy, and those
+  matches conclude.
+- For Phase 6 (the computer opponent): its shot search prefilters by where
+  a flight first comes down (within 90 cells of the target) and fully
+  simulates only the 20 nearest, so it misses Spike bores, fragment paths
+  and shots through a bunker's port, and on some ground finds nothing at
+  all; it needs a no-shot fallback and a wider search near fortifications.
+  It also deploys at its spawn without searching for a spot where a bunker
+  fits (refused at the spawn on badlands about half the time).
+- Measured: drafting a bunker costs 2.2 ms median (9 ms worst) at 6x CPU
+  throttle; moving the tank or a build spot paints in the next frame; the
+  reveal takes 141 ms at 6x. Checked at 375x812, 320x568, 812x375, 568x320,
+  1024x768 and 1440x900: no overflow or overlap, 44px targets, no console
+  errors. The reveal text was cut to fit two lines at 320 px, and the
+  fortification spot readout shrinks on short landscape (it overlapped its
+  arrows at 568x320, in the battle shop too).
+
 ## `f137e6c` — Blast Radius: the shop, fortifications and ground that crumbles unsupported
 
 - Phase 5d. Rules 5 (now current) adds a shop: Earthwork (soil bank, 2
