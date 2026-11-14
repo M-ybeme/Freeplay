@@ -16,6 +16,44 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `7c545f9` — Blast Radius: the Breacher
+
+- Phase 5f-2. Rules 8 (now current) add the Breacher to the armory: 4
+  gems, held two at a time (provisional). Crater 26, blast radius 20,
+  damage 12, direct 12, speed 760, wind x0.8, and pierce 1: it cuts rock
+  and reinforced ground exactly as it cuts soil, without boring. Its job
+  is opening hardened defences and rock-set deposits for other weapons;
+  the free Spike stays the precise penetrator, the Heavy Mortar the
+  excavator.
+- Measured (calm air, every aim that reaches the target): a rock vein
+  92% collected in 2 shots, 100% in 3 (Heavy Mortar 50%, Mortar 21%,
+  Spike 0% after 2); the geode 86% on the first shot. It nets 1.43 gems
+  per shot against the Mortar's 1.57, so it doesn't pay for itself on
+  ordinary ground. One shot at a bunker leaves 39% standing (Spike 59%,
+  Heavy Mortar 67%, Mortar 87%). A Breacher then two Mortars does 60 to
+  the tank inside, three Mortars 11; three Spikes do 77, the same as a
+  Breacher then Spikes (76), so it opens a lane for a big blast rather
+  than replacing the Spike.
+- Walls, measured as protection rather than material removed: an intact
+  wall cuts the damage of threatening shots by about 35-50% and halves the
+  shots doing 20 or more. A hit near its base often deletes it, because
+  the 6-cell slab is cut through and the rest crumbles: about half of the
+  Mortar and Spike hits that touch it remove 80% or more, the Heavy Mortar
+  and Breacher about 85%. Left as is for the balance pass.
+- Saves: a Breacher bought or fired under rules 7, a round fired that was
+  never bought, or a third one held is rejected. Rules 1-7 and their
+  golden fixtures are unchanged; rules 8 has its own.
+- Layout: five shop items pack into one row, each still 44px wide. The
+  status line moves under the field on short landscape screens and gets
+  its room from tighter spacing on 320x568, so it is never behind the
+  footer; the field doesn't shrink. The held-round badge sits inside the
+  item's corner rather than over its curve, landscape layouts fill the
+  screen so the new-match picker no longer shows as a sliver, the HUD
+  shows rounds as icon and count, and "Breacher" fits the weapon button.
+- Performance: Breacher shots run at a 16.7 ms median frame at 1x, 4x and
+  6x CPU throttling on 375x812, 320x568 and 568x320, with a worst frame of
+  50 ms and no long tasks, no heavier than a Mortar.
+
 ## `4fe7a4e` — Blast Radius: premium ammunition and the Heavy Mortar
 
 - Phase 5f-1. Rules 7 (now current) add premium ammunition (`armory.ts`):
