@@ -104,6 +104,11 @@ function WeaponIcon({ id }: { id: string }) {
           <circle cx="7" cy="16" r="2" />
           <circle cx="13" cy="16" r="2" />
         </g>
+      ) : id === "breacher" ? (
+        <g fill="currentColor">
+          <path d="M10 1 15 7v10H5V7Z" />
+          <rect x="3.5" y="11" width="13" height="2.2" fill="var(--br-icon-cut, #000)" opacity="0.45" />
+        </g>
       ) : id === "heavy-mortar" ? (
         <g fill="currentColor">
           <circle cx="10" cy="11" r="8.5" />
@@ -289,7 +294,7 @@ export function BlastRadius() {
   const buildHint = !building || !fort || !aiming
     ? null
     : fort.kind === "ammo"
-      ? (problem ?? `${fort.blurb} ${held ? `Holding ${held}. ` : ""}Buying won't end your turn.`)
+      ? (problem ?? `${fort.blurb} Buying won't end your turn.`)
       : held === 0
         ? (problem ?? `${fort.blurb} Buying won't end your turn.`)
         : g.plan && !g.plan.ok
@@ -311,7 +316,7 @@ export function BlastRadius() {
     ? null
     : dep.mode === "build" && depFort
       ? depHeld === 0 || depFort.kind === "ammo"
-        ? (depBuyProblem ?? `${depFort.blurb} ${depHeld ? `Holding ${depHeld}. ` : ""}${camp!.purse[deploying!]} gems left.`)
+        ? (depBuyProblem ?? `${depFort.blurb} ${camp!.purse[deploying!]} gems left.`)
         : dep.plan && !dep.plan.ok
           ? dep.plan.reason
           : `Holding ${depHeld} ${depFort.name.toLowerCase()}${depHeld === 1 ? "" : "s"}. Build it ${depFort.id === "bunker" ? "round your tank" : "here"}?`
@@ -418,7 +423,8 @@ export function BlastRadius() {
                       <span aria-hidden="true">{n}</span>
                       {rounds.map((r) => (
                         <span key={r.id} className="br-player__ammo" aria-hidden="true" title={`${r.name}: ${r.n}`}>
-                          <WeaponIcon id={r.id} />×{r.n}
+                          <WeaponIcon id={r.id} />
+                          {r.n}
                         </span>
                       ))}
                     </span>

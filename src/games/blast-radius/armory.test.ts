@@ -3,9 +3,11 @@ import { holdingText, shopItems } from "./armory";
 import { heldIn } from "./deploy";
 import { gemLedger } from "./gems";
 import { InvalidSaveError, buy, buyProblem, chooseWeapon, commitDeployment, draftDeployment, finishTurn, fire, grant, isSavedMatch, newMatch, restore, saveOf, weaponProblem, type Match } from "./logic";
-import { CURRENT_RULES, RULES_5, RULES_6, RULES_7, weaponIn } from "./rules";
-import { runShot } from "./shot";
-import { HEAVY_MORTAR, MORTAR } from "./weapons";
+import { CURRENT_RULES, RULES_5, RULES_6, RULES_7, RULES_8, weaponIn } from "./rules";
+import { runShot, startShot } from "./shot";
+import { placeTank } from "./tanks";
+import { AIR, REINFORCED, ROCK, SOIL, createTerrain } from "./terrain";
+import { BREACHER, HEAVY_MORTAR, MORTAR, SPIKE } from "./weapons";
 
 const HM = "heavy-mortar" as const;
 const PRICE = RULES_7.armory![0].price;
@@ -26,8 +28,7 @@ function battle(seed = 5, gems = 20): Match {
 const shoot = (m: Match, weapon?: string) => finishTurn(m, runShot(fire(m, { angle: 90, power: 10 }, weapon)));
 
 describe("the armory (rules 7)", () => {
-  it("is what new matches use, and sells the Heavy Mortar after the fortifications", () => {
-    expect(CURRENT_RULES).toBe(RULES_7);
+  it("sells the Heavy Mortar after the fortifications", () => {
     expect(shopItems(RULES_7).map((i) => i.id)).toEqual(["earthwork", "wall", "bunker", HM]);
     expect(weaponIn(RULES_7, HM)).toBe(HEAVY_MORTAR);
     // The basic weapons stay unlimited: the arsenal itself is unchanged.
@@ -277,5 +278,129 @@ describe("saves with ammunition", () => {
     ];
     const r = restore({ version: 2, rules: 6, seed: 11, choice: "flats", log } as never);
     expect(r.turnNumber).toBe(1);
+  });
+});
+
+/* ---------- Rules 8 (Phase 5f-2): the Breacher ---------- */
+
+const BR = "breacher" as const;
+const BR_PRICE = RULES_8.armory![1].price;
+
+/** A rules 8 match past deployment, both staying put, with gems to spend. */
+function battle8(gems = 30): Match {
+  const m = newMatch(5, "flats", RULES_8);
+  commitDeployment(m, { x: m.tanks[0].x, actions: [] });
+  commitDeployment(m, { x: m.tanks[1].x, actions: [] });
+  grant(m, 0, gems);
+  grant(m, 1, gems);
+  return m;
+}
+
+describe("the Breacher (rules 8)", () => {
+  it("is what new matches use: rules 7 plus the Breacher, 4 gems, held two at a time", () => {
+    expect(CURRENT_RULES).toBe(RULES_8);
+    expect(shopItems(RULES_8).map((i) => i.id)).toEqual(["earthwork", "wall", "bunker", HM, BR]);
+    expect(RULES_8.armory![1]).toMatchObject({ id: BR, price: 4, hold: 2, weapon: BREACHER });
+    expect(RULES_8.armory![0]).toBe(RULES_7.armory![0]); // the Heavy Mortar unchanged
+    expect(RULES_8.arsenal).toBe(RULES_7.arsenal);
+    expect(weaponIn(RULES_8, BR)).toBe(BREACHER);
+  });
+
+  it("leaves rules 7 exactly as it was", () => {
+    expect(RULES_7.armory!.map((a) => a.id)).toEqual([HM]);
+    expect(weaponIn(RULES_7, BR)).toBeUndefined();
+    const deploys = [
+      { kind: "deploy", player: 0, x: 200, actions: [] },
+      { kind: "deploy", player: 1, x: 1000, actions: [] },
+    ];
+    expect(isSavedMatch({ version: 2, rules: 7, seed: 1, choice: "flats", log: [...deploys, { kind: "buy", item: BR }] })).toBe(false);
+    expect(isSavedMatch({ version: 2, rules: 7, seed: 1, choice: "flats", log: [...deploys, { kind: "shot", angle: 45, power: 50, weapon: BR }] })).toBe(false);
+    expect(isSavedMatch({ version: 2, rules: 8, seed: 1, choice: "flats", log: [...deploys, { kind: "buy", item: BR }] })).toBe(true);
+  });
+
+  it("ignores hardness entirely, and hurts less than a Mortar", () => {
+    expect(BREACHER.pierce).toBe(1);
+    expect(BREACHER.bore).toBeUndefined();
+    expect(BREACHER.directDamage).toBeLessThan(MORTAR.directDamage);
+    expect(BREACHER.damage).toBeLessThan(MORTAR.damage);
+  });
+
+  it("cuts reinforced ground and rock exactly as it cuts soil; a Spike's burst and a Mortar's are held back by them", () => {
+    const removed = (material: number, w: typeof BREACHER) => {
+      const t = createTerrain();
+      for (let y = 300; y < t.h; y++) t.cells.fill(material, y * t.w, (y + 1) * t.w);
+      const tanks = [placeTank(t, 0, 100), placeTank(t, 1, 1100)];
+      const sim = startShot(t, tanks, 0, { angle: 90, power: 1 }, 0, w, RULES_8);
+      sim.shells = [{ owner: 0, armed: true, x: 600, y: 250, vx: 0, vy: 300 }] as never;
+      runShot(sim);
+      let n = 0;
+      for (let y = 300; y < t.h; y++) for (let x = 500; x < 700; x++) if (t.cells[y * t.w + x] === AIR) n++;
+      return n;
+    };
+    const soil = removed(SOIL, BREACHER);
+    expect(soil).toBeGreaterThan(400);
+    expect(removed(ROCK, BREACHER)).toBe(soil);
+    expect(removed(REINFORCED, BREACHER)).toBe(soil);
+    expect(removed(REINFORCED, SPIKE)).toBeLessThan(soil / 3);
+    expect(removed(REINFORCED, MORTAR)).toBeLessThan(soil / 3);
+  });
+
+  it("is bought, held and fired separately from the Heavy Mortar", () => {
+    const m = battle8();
+    expect(buy(m, BR)).toBe(true);
+    expect(buy(m, BR)).toBe(true);
+    expect(buyProblem(m, BR)).toBe("You can hold 2 at a time: fire one first.");
+    expect(buy(m, HM)).toBe(true); // a different round: its own limit
+    expect(m.ammo[0]).toEqual({ [HM]: 1, [BR]: 2 });
+    expect(m.spent[0]).toBe(2 * BR_PRICE + PRICE);
+    expect(m.turn).toBe(0); // buying never uses the turn
+    shoot(m, BR);
+    expect(m.log.at(-1)).toMatchObject({ kind: "shot", weapon: BR });
+    expect(m.ammo[0]).toEqual({ [HM]: 1, [BR]: 1 });
+    shoot(m, "spike");
+    shoot(m, BR);
+    expect(m.ammo[0][BR]).toBe(0);
+    expect(m.weapons[0]).toBe(RULES_8.arsenal[0].id);
+    expect(weaponProblem(m, BR, 0)).toBe("You have no Breacher rounds: buy one first.");
+    expect(weaponProblem(m, HM, 0)).toBeNull();
+    expect(reconciles(m)).toBe(true);
+  });
+
+  it("needs 4 gems", () => {
+    const m = newMatch(5, "flats", RULES_8, { startGems: BR_PRICE - 1 });
+    expect(draftDeployment(m, 0, { x: m.tanks[0].x, actions: [{ kind: "buy", item: BR }] }).problem?.reason).toBe(`Not enough gems: a breacher costs ${BR_PRICE} and you have ${BR_PRICE - 1}.`);
+    expect(draftDeployment(m, 0, { x: m.tanks[0].x, actions: [{ kind: "buy", item: HM }] }).problem).toBeNull();
+  });
+
+  it("can be bought in round 0 alongside a Heavy Mortar, privately", () => {
+    const m = newMatch(9, "flats", RULES_8, { startGems: 20 });
+    const orders = { x: m.tanks[0].x, actions: [{ kind: "buy" as const, item: BR }, { kind: "buy" as const, item: BR }, { kind: "buy" as const, item: HM }] };
+    expect(commitDeployment(m, orders)).toBeNull();
+    expect(m.ammo[0]).toEqual({});
+    expect(commitDeployment(m, { x: m.tanks[1].x, actions: [] })).toBeNull();
+    expect(m.ammo[0]).toEqual({ [BR]: 2, [HM]: 1 });
+    expect(m.purse[0]).toBe(20 - 2 * BR_PRICE - PRICE);
+  });
+
+  it("replays exactly, and a Breacher round never bought rejects the save", () => {
+    const m = newMatch(11, "rolling", RULES_8);
+    commitDeployment(m, { x: m.tanks[0].x, actions: [{ kind: "buy", item: BR }] });
+    commitDeployment(m, { x: m.tanks[1].x, actions: [{ kind: "buy", item: HM }] });
+    finishTurn(m, runShot(fire(m, { angle: 60, power: 70 }, BR)));
+    finishTurn(m, runShot(fire(m, { angle: 120, power: 70 }, HM)));
+    buy(m, BR);
+    finishTurn(m, runShot(fire(m, { angle: 58, power: 72 }, BR)));
+    const save = JSON.parse(JSON.stringify(saveOf(m)));
+    expect(isSavedMatch(save)).toBe(true);
+    const r = restore(save);
+    expect(r.ammo).toEqual(m.ammo);
+    expect(r.purse).toEqual(m.purse);
+    expect(r.terrain.cells).toEqual(m.terrain.cells);
+    expect(r.tanks).toEqual(m.tanks);
+    const bad = { ...save, log: [...save.log, { kind: "shot", angle: 120, power: 70, weapon: BR }] };
+    expect(isSavedMatch(bad)).toBe(true);
+    expect(() => restore(bad)).toThrow(InvalidSaveError);
+    const overHold = { ...save, log: [...save.log.slice(0, 2), { kind: "buy", item: BR }, { kind: "buy", item: BR }] };
+    expect(() => restore(overHold)).toThrow(/hold 2 at a time/);
   });
 });

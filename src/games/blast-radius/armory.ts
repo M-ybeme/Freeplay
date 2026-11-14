@@ -15,7 +15,7 @@ import type { Weapon } from "./weapons";
  * the weapon a player has chosen can always be fired.
  */
 
-export type AmmoId = "heavy-mortar";
+export type AmmoId = "heavy-mortar" | "breacher";
 
 export interface Ammo {
   id: AmmoId;

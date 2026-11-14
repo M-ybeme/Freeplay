@@ -149,13 +149,12 @@
   display: inline-flex;
   align-items: center;
   gap: 0.05rem;
-  margin-left: 0.15rem;
   color: var(--orange);
 }
 
 .br-player__ammo .br-weapon__icon {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
 }
 
 .br-player__gem {
@@ -551,6 +550,16 @@
   line-height: 1;
 }
 
+/* Packed items (four or more for sale): a tighter corner, and the held count inside it rather than over the curve. */
+.br-controls--wide-shop .br-fort {
+  border-radius: 12px;
+}
+
+.br-controls--wide-shop .br-fort__held {
+  top: 3px;
+  right: 5px;
+}
+
 .br-ctl--place {
   grid-area: place;
 }
@@ -626,7 +635,7 @@
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    font-size: 0.66rem;
+    font-size: 0.6rem;
     line-height: 1.05;
     text-align: center;
     white-space: normal;
@@ -687,6 +696,17 @@
     min-height: 44px;
     height: 100%;
   }
+
+  /* Four or more things for sale (rules 7+): packed so each is still 44px wide. */
+  .br-controls--wide-shop .br-forts {
+    gap: 0;
+    padding: 2px;
+  }
+
+  .br-controls--wide-shop .br-fort {
+    min-width: 44px;
+    padding-inline: 0;
+  }
 }
 
 /* The narrowest upright phones (320px): the shop's tight three-row layout, as on short landscape screens. */
@@ -699,7 +719,7 @@
    * doesn't move anything.
    */
   .br-controls--shop {
-    grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 0.6fr);
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
     grid-template-areas:
       "angle weapon"
       "power mode"
@@ -719,14 +739,14 @@
   .br-controls--shop .br-weapon {
     flex-direction: row;
     justify-content: flex-start;
-    gap: 0.3rem;
-    padding-inline: 0.3rem;
+    gap: 0.2rem;
+    padding-inline: 0.2rem;
   }
 
   .br-controls--shop .br-weapon__icon {
     flex: none;
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
   }
 
   .br-controls--shop .br-weapon__value {
@@ -739,9 +759,10 @@
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    font-size: 0.62rem;
+    font-size: 0.58rem;
     line-height: 1.05;
     text-align: left;
+    letter-spacing: 0;
     white-space: normal;
   }
 
@@ -752,6 +773,19 @@
       "forts mode"
       "place place"
       "act act";
+  }
+
+  /* Four or more things for sale: the items take the whole top row; the switch moves down beside the spot. */
+  .br-controls--build.br-controls--wide-shop {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    grid-template-areas:
+      "forts forts"
+      "mode place"
+      "act act";
+  }
+
+  .br-controls--shop .br-ctl {
+    gap: 0.15rem;
   }
 
   .br-controls--build .br-mode {
@@ -868,14 +902,29 @@
     letter-spacing: 0.02em;
   }
 
+  /* Four or more things for sale (rules 7+): packed so each is still 44px wide. */
+  .br-controls--wide-shop .br-forts {
+    gap: 0;
+    padding: 2px;
+  }
+
+  .br-controls--wide-shop .br-fort {
+    min-width: 44px;
+    padding-inline: 0;
+  }
+
   .br__play {
     display: grid;
     grid-template-columns: auto minmax(11.5rem, 1fr);
+    /* The last row takes any spare height, so the status sits right under the field. */
     grid-template-rows: auto auto 1fr;
+    /* Reaches the bottom of the screen (the panel's own bottom padding included), so the new-match picker starts exactly below the fold instead of showing a sliver. */
+    min-height: calc(var(--play-h, 100vh) + var(--pad-bottom, 0px) + 2 * var(--bezel, 0px));
+    /* The status goes under the field, not under the controls, so a tall column of controls never pushes it behind the footer. */
     grid-template-areas:
       "field hud"
       "field side"
-      "field status";
+      "status side";
     align-items: start;
     gap: 0.4rem 0.6rem;
   }
@@ -895,7 +944,7 @@
   }
 
   .br-field__view {
-    width: min(calc(var(--play-h, 100vh) * 2), calc(var(--play-w, 100vw) - 12.1rem));
+    width: min(calc((var(--play-h, 100vh) - 2.8rem) * 2), calc(var(--play-w, 100vw) - 12.1rem));
     min-width: 0;
   }
 
@@ -1067,7 +1116,7 @@
 
   .br__play {
     grid-template-columns: auto minmax(15rem, 1fr);
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: auto auto 1fr;
     grid-template-areas:
       "field hud"
       "field side"
@@ -1133,7 +1182,7 @@
    * doesn't move anything.
    */
   .br-controls--shop {
-    grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 0.6fr);
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
     grid-template-areas:
       "angle weapon"
       "power mode"
@@ -1153,14 +1202,14 @@
   .br-controls--shop .br-weapon {
     flex-direction: row;
     justify-content: flex-start;
-    gap: 0.3rem;
-    padding-inline: 0.3rem;
+    gap: 0.2rem;
+    padding-inline: 0.2rem;
   }
 
   .br-controls--shop .br-weapon__icon {
     flex: none;
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
   }
 
   .br-controls--shop .br-weapon__value {
@@ -1173,9 +1222,10 @@
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    font-size: 0.62rem;
+    font-size: 0.58rem;
     line-height: 1.05;
     text-align: left;
+    letter-spacing: 0;
     white-space: normal;
   }
 
@@ -1186,6 +1236,19 @@
       "forts mode"
       "place place"
       "act act";
+  }
+
+  /* Four or more things for sale: the items take the whole top row; the switch moves down beside the spot. */
+  .br-controls--build.br-controls--wide-shop {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    grid-template-areas:
+      "forts forts"
+      "mode place"
+      "act act";
+  }
+
+  .br-controls--shop .br-ctl {
+    gap: 0.15rem;
   }
 
   .br-controls--build .br-mode {
@@ -1275,4 +1338,26 @@
   background: var(--void);
   border: 1px solid var(--surface-2);
   border-radius: 6px;
+}
+
+/*
+ * Short upright screens (a 320x568 phone): the field is already at its
+ * minimum, so the status line's room comes from spacing instead: slightly
+ * closer rows and a slimmer score panel. Last in the file so it wins.
+ */
+@container screen (max-aspect-ratio: 1/1) and (max-height: 500px) {
+  .br__play {
+    gap: 0.25rem;
+  }
+
+  .br-player,
+  .br-wind {
+    padding-block: 0.2rem;
+  }
+
+  .br-controls,
+  .br-controls--shop,
+  .br-controls--build {
+    row-gap: 0.2rem;
+  }
 }

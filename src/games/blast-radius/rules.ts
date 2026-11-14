@@ -1,7 +1,7 @@
 import type { Ammo } from "./armory";
 import type { DeployRules } from "./deploy";
 import { FORTIFICATIONS, type FortId, type Fortification } from "./fortify";
-import { BASIC_WEAPONS, HEAVY_MORTAR, STANDARD_SHELL, type Weapon } from "./weapons";
+import { BASIC_WEAPONS, BREACHER, HEAVY_MORTAR, STANDARD_SHELL, type Weapon } from "./weapons";
 
 /*
  * Versioned rules. A saved match is its seed plus what the players did,
@@ -13,7 +13,7 @@ import { BASIC_WEAPONS, HEAVY_MORTAR, STANDARD_SHELL, type Weapon } from "./weap
  * every id and fails if history moves.
  */
 
-export type RulesId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type RulesId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 /** Per-material numbers, indexed by material id (AIR, SOIL, ROCK, REINFORCED; see terrain.ts). */
 export interface BlastRules {
@@ -123,13 +123,23 @@ export const RULES_6: Rules = Object.freeze({ ...RULES_5, id: 6, deployment: Obj
  */
 export const RULES_7: Rules = Object.freeze({ ...RULES_6, id: 7, armory: Object.freeze([Object.freeze({ id: "heavy-mortar", weapon: HEAVY_MORTAR, price: 3, hold: 2 })] as Ammo[]) });
 
-/** What new matches are played with. */
-export const CURRENT_RULES = RULES_7;
+/**
+ * Phase 5f-2: rules 7 plus the Breacher, a second premium round (held two
+ * at a time). Provisional price.
+ */
+export const RULES_8: Rules = Object.freeze({
+  ...RULES_7,
+  id: 8,
+  armory: Object.freeze([...RULES_7.armory!, Object.freeze({ id: "breacher", weapon: BREACHER, price: 4, hold: 2 })] as Ammo[]),
+});
 
-const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5, 6: RULES_6, 7: RULES_7 };
+/** What new matches are played with. */
+export const CURRENT_RULES = RULES_8;
+
+const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5, 6: RULES_6, 7: RULES_7, 8: RULES_8 };
 
 export function isRulesId(v: unknown): v is RulesId {
-  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6 || v === 7;
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6 || v === 7 || v === 8;
 }
 
 /** The weapon with this id in a set of rules (a basic weapon, or premium ammunition's), or undefined. */

@@ -136,11 +136,32 @@ export const BASIC_WEAPONS: readonly Weapon[] = Object.freeze([MORTAR, SPIKE, SC
 export const HEAVY_MORTAR: Weapon = Object.freeze({
   id: "heavy-mortar",
   name: "Heavy Mortar",
-  blurb: "Limited. Slow and short-ranged; blows out a huge soil crater.",
+  blurb: "Short range; blows out a huge soil crater.",
   maxSpeed: 520,
   windScale: 1.4,
   crater: 60,
   blastRadius: 50,
   damage: 20,
   directDamage: 30,
+});
+
+/**
+ * The breaching charge: a fast, steady shell whose small blast ignores
+ * hardness entirely, cutting rock and reinforced ground as cleanly as soil.
+ * For opening hardened defences and reaching deposits set in rock. It
+ * doesn't bore (the Spike does: free, but its burst is small and still
+ * slowed by hard ground), and it barely hurts a tank: it makes the opening,
+ * other weapons use it. Provisional numbers.
+ */
+export const BREACHER: Weapon = Object.freeze({
+  id: "breacher",
+  name: "Breacher",
+  blurb: "Cuts rock and armour like soil. A weak blast.",
+  maxSpeed: 760,
+  windScale: 0.8,
+  crater: 26,
+  blastRadius: 20,
+  damage: 12,
+  directDamage: 12,
+  pierce: 1,
 });

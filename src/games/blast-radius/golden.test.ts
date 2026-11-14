@@ -487,3 +487,57 @@ describe("golden replays: rules 7 (version 2 saves)", () => {
     `);
   });
 });
+
+/** Saves written by rules 8 (Phase 5f-2: the Breacher). */
+const RULES_8_SAVES: Record<string, string> = {
+  "badlands, breachers against a wall": JSON.stringify({
+    version: 2,
+    rules: 8,
+    seed: 4242,
+    choice: "badlands",
+    log: [
+      { kind: "deploy", player: 0, x: 202, actions: [{ kind: "buy", item: "breacher" }] },
+      { kind: "deploy", player: 1, x: 974, actions: [{ kind: "buy", item: "wall" }, { kind: "build", item: "wall", x: 940 }] },
+      ...armed([["breacher", 40, 80], ["mortar", 140, 70]]),
+      { kind: "grant", player: 0, amount: 4 },
+      { kind: "buy", item: "breacher" },
+      { kind: "buy", item: "heavy-mortar" },
+      ...armed([["breacher", 38, 82], ["spike", 138, 75], ["heavy-mortar", 50, 95], ["scatter", 130, 60]]),
+    ],
+  }),
+};
+
+describe("golden replays: rules 8 (version 2 saves)", () => {
+  it("badlands, breachers against a wall", () => {
+    const m = replay(RULES_8_SAVES["badlands, breachers against a wall"]);
+    expect(m.turnNumber).toBe(6);
+    expect(m).toMatchInlineSnapshot(`
+      {
+        "ammo": [
+          {
+            "breacher": 0,
+            "heavy-mortar": 0,
+          },
+          {},
+        ],
+        "cells": "9342a359",
+        "gems": "b98026c8",
+        "health": [
+          100,
+          100,
+        ],
+        "purse": [
+          1,
+          9,
+        ],
+        "spent": [
+          11,
+          4,
+        ],
+        "state": "cd57f9c6",
+        "stock": "7017207d",
+        "turnNumber": 6,
+      }
+    `);
+  });
+});
