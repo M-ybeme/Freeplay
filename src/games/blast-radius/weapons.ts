@@ -123,3 +123,24 @@ export const SCATTER: Weapon = Object.freeze({
 });
 
 export const BASIC_WEAPONS: readonly Weapon[] = Object.freeze([MORTAR, SPIKE, SCATTER]);
+
+/* ---------- Premium weapons (rules 7; limited rounds, see armory.ts) ---------- */
+
+/**
+ * The excavator: a slow, heavy shell that blows out a huge crater of soil.
+ * For emptying gem pockets and undermining what stands on soil; rock still
+ * resists it like any blast. Its blast is wide but no harder at the centre
+ * than a Mortar's, and it's slower (shorter range) and drifts more.
+ * Provisional numbers.
+ */
+export const HEAVY_MORTAR: Weapon = Object.freeze({
+  id: "heavy-mortar",
+  name: "Heavy Mortar",
+  blurb: "Limited. Slow and short-ranged; blows out a huge soil crater.",
+  maxSpeed: 520,
+  windScale: 1.4,
+  crater: 60,
+  blastRadius: 50,
+  damage: 20,
+  directDamage: 30,
+});

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGameStorage } from "../../hooks/useGameStorage";
 import { readJSON, writeJSON } from "../../services/storage/localStorage";
+import { ammoIn, holdingText, itemIn, shopItems, type ShopId } from "./armory";
 import { an, campBuildPlan, campBuyProblem, repositionTank, type DeployOrders } from "./deploy";
 import { startSpot, type FortId } from "./fortify";
 import {
@@ -47,7 +48,8 @@ import { PRESET_INFO, unionRect, type Rect } from "./terrain";
  * Under rules with a shop (5+), a player can buy fortifications while
  * aiming (that doesn't end the turn), and switch to building: then the
  * turn's action is placing one they hold instead of firing. Building runs
- * through the same shot -> pause steps.
+ * through the same shot -> pause steps. Rules 7+ sell premium ammunition in
+ * the same shop: a round is bought, not placed, and fired like any weapon.
  *
  * Under rules with deployment (6+) the match opens in the deploy phase:
  * a cover screen asks the other player to look away, the deploying player
@@ -125,16 +127,24 @@ function some(m: Match, id: FortId, n: number): string {
   return n > 1 ? `${n} ${name.toLowerCase()}s` : an(name);
 }
 
-/** What both players did in round 0, said when it's revealed (kept to two short lines: it shares the status line on a phone). */
+/** What both players did in round 0, said when it's revealed (kept to two short lines: it shares the status line on a phone). From here what each holds, ammunition included, is public. */
 function revealText(m: Match): string {
+  const items = shopItems(m.rules);
   const parts = ([0, 1] as const).map((p) => {
     const built = new Map<FortId, number>();
     for (const a of orderOf(m, p)?.actions ?? []) if (a.kind === "build") built.set(a.item, (built.get(a.item) ?? 0) + 1);
-    const held = (Object.entries(m.stock[p]) as [FortId, number][]).filter(([, n]) => n > 0).map(([id, n]) => some(m, id, n));
-    const did = built.size ? list([...built].map(([id, n]) => some(m, id, n))) : "nothing built";
-    return `P${p + 1}: ${did}${held.length ? ` (holds ${list(held)})` : ""}.`;
+    const held = holdingText(items, m.stock[p], m.ammo[p]);
+    const did = built.size ? list([...built].map(([id, n]) => some(m, id, n))) : "";
+    const says = [did, held && `holds ${held}`].filter(Boolean).join("; ");
+    return `P${p + 1}: ${says || "nothing built"}.`;
   });
   return `Revealed. ${parts.join(" ")}`;
+}
+
+/** "a heavy mortar round" / "a wall": what was bought. */
+function boughtName(m: Match, id: ShopId): string {
+  const f = itemIn(shopItems(m.rules), id)!;
+  return f.kind === "ammo" ? `${an(f.name)} round` : an(f.name);
 }
 
 function endText(m: Match): string {
@@ -155,7 +165,10 @@ export function useBlastRadius() {
   const sim = useRef<{ sim: ShotSim; kind: "shot" | "edit" | "build"; shooter: PlayerId; item?: FortId } | null>(null);
   /** Aiming a shot, or placing a fortification (rules 5+). */
   const [mode, setMode] = useState<"fire" | "build">("fire");
-  const [item, setItem] = useState<FortId>("bunker");
+  const [item, setItem] = useState<ShopId>("bunker");
+  /** What the shop sells under this match's rules, and whether the chosen item is a fortification (placed) rather than ammunition (just bought). */
+  const items = useMemo(() => shopItems(match.rules), [match.rules]);
+  const fortItem: FortId | null = itemIn(items, item)?.kind === "fort" ? (item as FortId) : null;
   /** Where the fortification being placed would go (the column of its middle). */
   const [spot, setSpot] = useState(0);
   const dirty = useRef<Rect | "all" | null>("all");
@@ -274,7 +287,9 @@ export function useBlastRadius() {
     if (phase !== "aim") return;
     const shooter = match.turn;
     sim.current = { sim: fireShot(match, aim), kind: "shot", shooter };
-    setMessage(match.rules.arsenal.length > 1 ? `${NAMES[shooter]} fires the ${sim.current.sim.weapon.name}.` : `${NAMES[shooter]} fires.`);
+    const w = sim.current.sim.weapon;
+    const left = ammoIn(match.rules, w.id) ? ` (${match.ammo[shooter][w.id as keyof (typeof match.ammo)[0]] ?? 0} left)` : "";
+    setMessage(match.rules.arsenal.length > 1 ? `${NAMES[shooter]} fires the ${w.name}${left}.` : `${NAMES[shooter]} fires.`);
     setPhase("shot");
     bump();
   }, [phase, match, aim]);
@@ -296,24 +311,24 @@ export function useBlastRadius() {
 
   // Placing a fortification: where it would go and whether it can (read while aiming; `version` tracks changes to the match).
   const plan = useMemo(
-    () => (mode === "build" && phase === "aim" && match.rules.shop ? buildPlanFor(match, item, spot) : null),
+    () => (mode === "build" && phase === "aim" && match.rules.shop && fortItem ? buildPlanFor(match, fortItem, spot) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, phase, match, item, spot, version],
+    [mode, phase, match, fortItem, spot, version],
   );
 
   const chooseItem = useCallback(
-    (id: FortId) => {
+    (id: ShopId) => {
       setItem(id);
-      setSpot(startSpot(match.terrain, match.tanks, match.turn, id));
+      if (itemIn(items, id)?.kind === "fort") setSpot(startSpot(match.terrain, match.tanks, match.turn, id as FortId));
     },
-    [match],
+    [match, items],
   );
 
   const buy = useCallback(
-    (id: FortId) => {
+    (id: ShopId) => {
       if (phase !== "aim") return;
       const problem = buyProblem(match, id);
-      const f = fortIn(match.rules, id);
+      const f = itemIn(items, id);
       if (!f) return;
       if (problem) {
         setMessage(problem);
@@ -321,26 +336,27 @@ export function useBlastRadius() {
       }
       buyFort(match, id);
       writeJSON(MATCH_KEY, saveOf(match));
-      setMessage(`${NAMES[match.turn]} buys ${article(f.name)} for ${f.price} ${f.price === 1 ? "gem" : "gems"}; ${match.purse[match.turn]} left.`);
+      const use = f.kind === "ammo" ? " Pick it with the weapon." : "";
+      setMessage(`${NAMES[match.turn]} buys ${boughtName(match, id)} for ${f.price}; ${match.purse[match.turn]} ${match.purse[match.turn] === 1 ? "gem" : "gems"} left.${use}`);
       bump();
     },
-    [phase, match],
+    [phase, match, items],
   );
 
   const build = useCallback(() => {
-    if (phase !== "aim" || mode !== "build") return;
-    const p = buildPlanFor(match, item, spot);
+    if (phase !== "aim" || mode !== "build" || !fortItem) return;
+    const p = buildPlanFor(match, fortItem, spot);
     if (!p.ok) {
       setMessage(p.reason);
       return;
     }
     const shooter = match.turn;
-    const s = buildFort(match, item, spot);
+    const s = buildFort(match, fortItem, spot);
     if (!s) return;
-    sim.current = { sim: s, kind: "build", shooter, item };
+    sim.current = { sim: s, kind: "build", shooter, item: fortItem };
     setPhase("shot");
     bump();
-  }, [phase, mode, match, item, spot]);
+  }, [phase, mode, match, fortItem, spot]);
 
   /* ---------- Round 0 ---------- */
 
@@ -355,11 +371,11 @@ export function useBlastRadius() {
   // A bunker always goes round the tank; anything else where the player has put it.
   const deployX = item === "bunker" && drafted ? drafted.camp.tanks[deploying!].x : Math.round(spot);
   const deployPlan = useMemo(
-    () => (drafted && deployMode === "build" && match.rules.deployment && match.rules.shop ? campBuildPlan(drafted.camp, match.rules.deployment, match.rules.shop, deploying!, item, deployX) : null),
-    [drafted, deployMode, match, deploying, item, deployX],
+    () => (drafted && deployMode === "build" && match.rules.deployment && fortItem ? campBuildPlan(drafted.camp, match.rules.deployment, items, deploying!, fortItem, deployX) : null),
+    [drafted, deployMode, match, deploying, fortItem, deployX, items],
   );
   const bunkered = draft.actions.some((a) => a.kind === "build" && a.item === "bunker");
-  const deployBuyProblem = (id: FortId) => (drafted && match.rules.shop ? campBuyProblem(drafted.camp, match.rules.shop, deploying!, id) : "Not deploying.");
+  const deployBuyProblem = (id: ShopId) => (drafted ? campBuyProblem(drafted.camp, items, deploying!, id) : "Not deploying.");
 
   const deploy = {
     player: deploying,
@@ -382,44 +398,44 @@ export function useBlastRadius() {
     },
     setMode: (m: "tank" | "build") => {
       if (!drafted || deploying === null) return;
-      if (m === "build") setSpot(startSpot(drafted.camp.terrain, drafted.camp.tanks, deploying, item));
+      if (m === "build" && fortItem) setSpot(startSpot(drafted.camp.terrain, drafted.camp.tanks, deploying, fortItem));
       setDeployMode(m);
     },
     moveTank: (dx: number) => {
-      if (deploying === null || !match.rules.deployment || !match.rules.shop) return;
-      const to = repositionTank(match, match.rules.deployment, match.rules.shop, deploying, draft, dx);
+      if (deploying === null || !match.rules.deployment) return;
+      const to = repositionTank(match, match.rules.deployment, items, deploying, draft, dx);
       if (to.reason) setMessage(to.reason);
       if (to.x !== draft.x) setDraft((d) => ({ ...d, x: to.x }));
     },
-    chooseItem: (id: FortId) => {
+    chooseItem: (id: ShopId) => {
       setItem(id);
-      if (drafted && deploying !== null) setSpot(startSpot(drafted.camp.terrain, drafted.camp.tanks, deploying, id));
+      if (drafted && deploying !== null && itemIn(items, id)?.kind === "fort") setSpot(startSpot(drafted.camp.terrain, drafted.camp.tanks, deploying, id as FortId));
     },
     buyProblem: deployBuyProblem,
-    buy: (id: FortId) => {
+    buy: (id: ShopId) => {
       const why = deployBuyProblem(id);
       if (why) {
         setMessage(why);
         return;
       }
-      const f = fortIn(match.rules, id)!;
+      const f = itemIn(items, id)!;
       setDraft((d) => ({ ...d, actions: [...d.actions, { kind: "buy", item: id }] }));
-      setMessage(`Bought ${an(f.name)} for ${f.price}.`);
+      setMessage(`Bought ${boughtName(match, id)} for ${f.price}.`);
     },
     build: () => {
-      if (!deployPlan) return;
+      if (!deployPlan || !fortItem) return;
       if (!deployPlan.ok) {
         setMessage(deployPlan.reason);
         return;
       }
-      setDraft((d) => ({ ...d, actions: [...d.actions, { kind: "build", item, x: deployX }] }));
-      setMessage(`Built ${an(fortIn(match.rules, item)!.name)}.`);
+      setDraft((d) => ({ ...d, actions: [...d.actions, { kind: "build", item: fortItem, x: deployX }] }));
+      setMessage(`Built ${an(fortIn(match.rules, fortItem)!.name)}.`);
     },
     undo: () => {
       const last = draft.actions[draft.actions.length - 1];
       if (!last) return;
       setDraft((d) => ({ ...d, actions: d.actions.slice(0, -1) }));
-      setMessage(`Undone: ${last.kind === "buy" ? "bought" : "built"} ${an(fortIn(match.rules, last.item)!.name)}.`);
+      setMessage(`Undone: ${last.kind === "buy" ? `bought ${boughtName(match, last.item)}` : `built ${an(fortIn(match.rules, last.item)!.name)}`}.`);
     },
     ready: () => {
       if (deploying === null) return;
@@ -495,17 +511,19 @@ export function useBlastRadius() {
     mode,
     setMode: (m: "fire" | "build") => {
       if (phase !== "aim" || !match.rules.shop) return;
-      if (m === "build") setSpot(startSpot(match.terrain, match.tanks, match.turn, item));
+      if (m === "build" && fortItem) setSpot(startSpot(match.terrain, match.tanks, match.turn, fortItem));
       setMode(m);
     },
     item,
+    /** What the shop sells (fortifications, then ammunition under rules 7+). */
+    items,
     chooseItem,
     spot,
     /** Moves the placement by dx columns (rules 5+). */
     nudgeSpot: (dx: number) => (phase === "aim" || phase === "deploy") && setSpot((x) => Math.max(0, Math.min(match.terrain.w - 1, x + dx))),
     plan,
     buy,
-    buyProblem: (id: FortId) => buyProblem(match, id),
+    buyProblem: (id: ShopId) => buyProblem(match, id),
     build,
     /** Round 0 (rules 6+). */
     deploy,

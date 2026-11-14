@@ -28,9 +28,12 @@ function fingerprint(m: Match) {
   const gems = m.gems.length ? { gems: fnv(JSON.stringify({ gems: m.gems, purse: m.purse })), purse: m.purse } : {};
   // Likewise the shop (rules 5+).
   const shop = m.rules.shop ? { spent: m.spent, stock: fnv(JSON.stringify(m.stock)) } : {};
+  // Likewise premium ammunition (rules 7+).
+  const ammo = m.rules.armory ? { ammo: m.ammo } : {};
   return {
     ...gems,
     ...shop,
+    ...ammo,
     cells: fnv(m.terrain.cells),
     state: fnv(JSON.stringify({ tanks: m.tanks, turn: m.turn, turnNumber: m.turnNumber, wind: m.wind, aims: m.aims, lastShots: m.lastShots, winner: m.winner })),
     health: m.tanks.map((t) => t.health),
@@ -427,6 +430,59 @@ describe("golden replays: rules 6 (version 2 saves)", () => {
         "state": "fa2d2ed7",
         "stock": "34519fda",
         "turnNumber": 4,
+      }
+    `);
+  });
+});
+
+/** Saves written by rules 7 (Phase 5f-1: premium ammunition, the Heavy Mortar). */
+const RULES_7_SAVES: Record<string, string> = {
+  "rolling, heavy mortars bought in round 0 and mid-battle": JSON.stringify({
+    version: 2,
+    rules: 7,
+    seed: 77,
+    choice: "rolling",
+    log: [
+      { kind: "deploy", player: 0, x: 352, actions: [{ kind: "buy", item: "heavy-mortar" }, { kind: "buy", item: "heavy-mortar" }] },
+      { kind: "deploy", player: 1, x: 1040, actions: [{ kind: "buy", item: "heavy-mortar" }, { kind: "buy", item: "wall" }, { kind: "build", item: "wall", x: 1006 }] },
+      ...armed([["heavy-mortar", 60, 70], ["mortar", 120, 64], ["heavy-mortar", 55, 72]]),
+      { kind: "buy", item: "heavy-mortar" },
+      ...armed([["heavy-mortar", 122, 70], ["spike", 58, 66], ["heavy-mortar", 118, 72]]),
+    ],
+  }),
+};
+
+describe("golden replays: rules 7 (version 2 saves)", () => {
+  it("rolling, heavy mortars bought in round 0 and mid-battle", () => {
+    const m = replay(RULES_7_SAVES["rolling, heavy mortars bought in round 0 and mid-battle"]);
+    expect(m.turnNumber).toBe(6);
+    expect(m).toMatchInlineSnapshot(`
+      {
+        "ammo": [
+          {
+            "heavy-mortar": 0,
+          },
+          {
+            "heavy-mortar": 0,
+          },
+        ],
+        "cells": "37be9c11",
+        "gems": "4f2260c5",
+        "health": [
+          100,
+          100,
+        ],
+        "purse": [
+          8,
+          12,
+        ],
+        "spent": [
+          6,
+          10,
+        ],
+        "state": "a168a6e4",
+        "stock": "7017207d",
+        "turnNumber": 6,
       }
     `);
   });

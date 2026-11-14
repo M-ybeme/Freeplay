@@ -1,4 +1,5 @@
-import { applyOrders, copyCamp, isDeployOrders, type Camp, type DeployOrders } from "./deploy";
+import { ammoIn, itemIn, shopItems, type AmmoId, type AmmoStock, type ShopId } from "./armory";
+import { applyOrders, campBuy, campBuyProblem, copyCamp, isDeployOrders, type Camp, type DeployOrders } from "./deploy";
 import { applyBuild, planBuild, type BuildPlan, type FortId } from "./fortify";
 import { addGems, settleGems, type Gem, type Mining } from "./gems";
 import { deriveSeed, makeRng } from "./rng";
@@ -37,14 +38,15 @@ export const EDIT_MATERIALS: readonly number[] = [SOIL, ROCK, REINFORCED];
 /**
  * What happened, in order. A shot (`weapon` is the weapon's id, given
  * whenever the rules offer a choice) or a build is a turn's action and
- * passes the turn; a purchase doesn't (rules 5+). An edit or a grant comes
+ * passes the turn; a purchase doesn't (rules 5+: fortifications, and from
+ * rules 7 rounds of premium ammunition too). An edit or a grant comes
  * from the development tools and never passes the turn: a grant gives a
  * player gems, for trying the shop without mining first.
  */
 export type LogEntry =
   | { kind: "shot"; angle: number; power: number; weapon?: string }
   | { kind: "edit"; edit: TerrainEdit }
-  | { kind: "buy"; item: FortId }
+  | { kind: "buy"; item: ShopId }
   | { kind: "build"; item: FortId; x: number }
   | { kind: "grant"; player: PlayerId; amount: number }
   | ({ kind: "deploy"; player: PlayerId } & DeployOrders);
@@ -132,6 +134,8 @@ export interface Match {
   deploy: { orders: [DeployOrders | null, DeployOrders | null] } | null;
   /** Fortifications each player has bought and not yet built (rules 5+). */
   stock: [Stock, Stock];
+  /** Rounds of premium ammunition each player has bought and not yet fired (rules 7+; public once round 0 is over). */
+  ammo: [AmmoStock, AmmoStock];
   winner: Winner;
   log: LogEntry[];
 }
@@ -201,6 +205,7 @@ export function newMatch(seed: number, choice: PresetChoice = "random", rules: R
     setup: rules.deployment ? { ...setup } : {},
     deploy: rules.deployment ? { orders: [null, null] } : null,
     stock: [emptyStock(), emptyStock()],
+    ammo: [{}, {}],
     winner: null,
     log: [],
   };
@@ -226,9 +231,17 @@ export function clampAim(aim: Aim): Aim {
   return { angle: Math.max(0, Math.min(180, Math.round(aim.angle))), power: Math.max(1, Math.min(100, Math.round(aim.power))) };
 }
 
-/** Chooses the current player's weapon (ignored if the rules don't have it). */
+/** Why the current player can't fire weapon `id`, or null: the rules must have it, and a premium weapon needs a round held (rules 7+). */
+export function weaponProblem(match: Match, id: string, player: PlayerId = match.turn): string | null {
+  const w = weaponIn(match.rules, id);
+  if (!w) return "There's no such weapon in this match.";
+  if (ammoIn(match.rules, id) && (match.ammo[player][id as AmmoId] ?? 0) < 1) return `You have no ${w.name} rounds: buy one first.`;
+  return null;
+}
+
+/** Chooses the current player's weapon (ignored if the rules don't have it, or it's premium and they hold none). */
 export function chooseWeapon(match: Match, id: string): void {
-  if (weaponIn(match.rules, id)) match.weapons[match.turn] = id;
+  if (weaponProblem(match, id) === null) match.weapons[match.turn] = id;
 }
 
 /**
@@ -237,12 +250,21 @@ export function chooseWeapon(match: Match, id: string): void {
  */
 export function fire(match: Match, aim: Aim, weapon?: string): ShotSim {
   const a = clampAim(aim);
-  match.aims[match.turn] = a;
+  const p = match.turn;
+  match.aims[p] = a;
   if (weapon !== undefined) chooseWeapon(match, weapon);
-  const w = weaponIn(match.rules, match.weapons[match.turn]) ?? match.rules.arsenal[0];
+  // The chosen weapon can always be fired (chooseWeapon and the line below see to it), so a shot is never refused.
+  if (weaponProblem(match, match.weapons[p]) !== null) match.weapons[p] = match.rules.arsenal[0].id;
+  const w = weaponIn(match.rules, match.weapons[p]) ?? match.rules.arsenal[0];
   // Logs of rules without a choice stay exactly as they were written.
   match.log.push(match.rules.arsenal.length > 1 ? { kind: "shot", angle: a.angle, power: a.power, weapon: w.id } : { kind: "shot", angle: a.angle, power: a.power });
-  return startShot(match.terrain, match.tanks, match.turn, a, match.wind, w, match.rules);
+  // A premium round is used up; with the last gone, back to the first basic weapon.
+  const ammo = ammoIn(match.rules, w.id);
+  if (ammo) {
+    match.ammo[p][ammo.id] = (match.ammo[p][ammo.id] ?? 0) - 1;
+    if (match.ammo[p][ammo.id] === 0) match.weapons[p] = match.rules.arsenal[0].id;
+  }
+  return startShot(match.terrain, match.tanks, p, a, match.wind, w, match.rules);
 }
 
 /** Where a finished shot came down, for the shooter's next turn. `detail` adds what rules 3+ note (see LastShot). */
@@ -327,26 +349,23 @@ export function finishEdit(match: Match): void {
 /** "a wall", "an earthwork". */
 const an = (name: string) => `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name.toLowerCase()}`;
 
-/** Why `player` can't buy `item` now, or null if they can. Buying doesn't use the turn's action; only the gems and what they hold matter. */
-export function buyProblem(match: Match, item: FortId, player: PlayerId = match.turn): string | null {
-  const f = fortIn(match.rules, item);
-  if (!f) return "There's no shop in this match.";
+/**
+ * Why `player` can't buy `item` now, or null if they can: a fortification,
+ * or (rules 7+) a round of premium ammunition. Buying doesn't use the
+ * turn's action; only the gems and what they hold matter.
+ */
+export function buyProblem(match: Match, item: ShopId, player: PlayerId = match.turn): string | null {
+  const items = shopItems(match.rules);
+  if (!itemIn(items, item)) return "There's no shop in this match.";
   if (match.winner !== null) return "The match is over.";
   if (match.deploy) return "Deployment isn't over yet.";
-  if (match.stock[player][item] >= f.hold) return f.hold === 1 ? `You already hold ${an(f.name)}: build it first.` : `You can hold ${f.hold} at a time: build one first.`;
-  const short = f.price - match.purse[player];
-  if (short > 0) return `Not enough gems: ${an(f.name)} costs ${f.price} and you have ${match.purse[player]}.`;
-  return null;
+  return campBuyProblem(match, items, player, item);
 }
 
 /** The current player buys `item`, if they can. Doesn't pass the turn. Returns whether they did. */
-export function buy(match: Match, item: FortId): boolean {
+export function buy(match: Match, item: ShopId): boolean {
   if (buyProblem(match, item) !== null) return false;
-  const f = fortIn(match.rules, item)!;
-  const p = match.turn;
-  match.purse[p] -= f.price;
-  match.spent[p] += f.price;
-  match.stock[p][item] += 1;
+  campBuy(match, shopItems(match.rules), match.turn, item);
   match.log.push({ kind: "buy", item });
   return true;
 }
@@ -407,7 +426,7 @@ export function deployer(match: Match): PlayerId | null {
  */
 export function draftDeployment(match: Match, player: PlayerId, orders: DeployOrders): { camp: Camp; problem: { at: number; reason: string } | null } {
   const camp = copyCamp(match, !orders.actions.some((a) => a.kind === "build"));
-  const problem = match.rules.deployment && match.rules.shop ? applyOrders(camp, match.rules.deployment, match.rules.shop, player, orders) : { at: -1, reason: "There's no deployment in this match." };
+  const problem = match.rules.deployment && match.rules.shop ? applyOrders(camp, match.rules.deployment, shopItems(match.rules), player, orders) : { at: -1, reason: "There's no deployment in this match." };
   return { camp, problem };
 }
 
@@ -431,8 +450,8 @@ export function commitDeployment(match: Match, orders: DeployOrders): string | n
   }
   // Both in: the reveal. Territories don't overlap, so each player's orders do on the shared field just what they did on their own copy.
   const [a, b] = match.deploy.orders as [DeployOrders, DeployOrders];
-  applyOrders(match, match.rules.deployment!, match.rules.shop!, 0, a);
-  applyOrders(match, match.rules.deployment!, match.rules.shop!, 1, b);
+  applyOrders(match, match.rules.deployment!, shopItems(match.rules), 0, a);
+  applyOrders(match, match.rules.deployment!, shopItems(match.rules), 1, b);
   match.deploy = null;
   match.turn = 0;
   return null;
@@ -540,34 +559,77 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
     s.log.every((e) => {
       if (e?.kind === "shot") return shotOk(e);
       if (e?.kind === "edit") return isEdit(e.edit);
-      if (e?.kind === "buy") return fortIn(rules, e.item) !== undefined;
+      if (e?.kind === "buy") return itemIn(shopItems(rules), e.item) !== undefined;
       if (e?.kind === "build") return fortIn(rules, e.item) !== undefined && Number.isFinite(e.x);
       if (e?.kind === "grant") return (e.player === 0 || e.player === 1) && Number.isInteger(e.amount) && e.amount > 0;
-      if (e?.kind === "deploy") return isDeployOrders(e) && e.actions.every((a) => fortIn(rules, a.item) !== undefined);
+      if (e?.kind === "deploy") return isDeployOrders(e) && e.actions.every((a) => (a.kind === "buy" ? itemIn(shopItems(rules), a.item) : fortIn(rules, a.item)) !== undefined);
       return false;
     })
   );
 }
 
-/** Rebuilds a match by replaying its log; the physics is deterministic, so it ends exactly where it was. */
+/** A save that is well-formed but couldn't have been played: a purchase that wasn't possible, a round fired that was never bought. */
+export class InvalidSaveError extends Error {
+  /** The log entry that couldn't have happened. */
+  readonly at: number;
+  constructor(at: number, reason: string) {
+    super(`Save entry ${at}: ${reason}`);
+    this.name = "InvalidSaveError";
+    this.at = at;
+  }
+}
+
+/**
+ * Rebuilds a match by replaying its log; the physics is deterministic, so it
+ * ends exactly where it was.
+ *
+ * From rules 7 (ammunition) every entry must be one the game could have
+ * made: if one couldn't be carried out (a deployment the camp refuses, a
+ * purchase not allowed, a build without the fortification, a premium round
+ * fired that was never bought, anything after the match ended) the whole
+ * save is rejected with an InvalidSaveError rather than restored part-way.
+ * Saves of rules 1-6 replay exactly as they always have: an entry that can't
+ * be carried out is skipped, or (a shot, or anything once the match is over
+ * or before deployment is done) ends the replay there.
+ */
 export function restore(saved: SavedMatch): Match {
   const match = newMatch(saved.seed, saved.choice, rulesOf(saved), saved.version === 2 ? (saved.setup ?? {}) : {});
-  for (const entry of saved.log) {
-    if (match.winner !== null) break;
-    if (match.deploy && entry.kind !== "deploy") break; // can't happen in a valid save
+  const strict = match.rules.armory !== null;
+  for (let i = 0; i < saved.log.length; i++) {
+    const entry = saved.log[i];
+    // Stops the replay (rules 1-6) or rejects the save (rules 7+); returns whether to stop.
+    const refuse = (reason: string, stop: boolean): boolean => {
+      if (strict) throw new InvalidSaveError(i, reason);
+      return stop;
+    };
+    if (match.winner !== null) {
+      refuse("the match was already over", true);
+      break;
+    }
+    if (match.deploy && entry.kind !== "deploy") {
+      refuse("deployment wasn't over", true);
+      break;
+    }
     if (entry.kind === "deploy") {
-      commitDeployment(match, { x: entry.x, actions: entry.actions });
+      const why = commitDeployment(match, { x: entry.x, actions: entry.actions });
+      if (why) refuse(why, false);
     } else if (entry.kind === "shot") {
+      if (entry.weapon !== undefined) {
+        const why = weaponProblem(match, entry.weapon);
+        if (why && refuse(why, true)) break;
+      }
       const sim = runShot(fire(match, { angle: entry.angle, power: entry.power }, entry.weapon));
       finishTurn(match, sim);
     } else if (entry.kind === "buy") {
-      buy(match, entry.item);
+      const why = buyProblem(match, entry.item);
+      if (why) refuse(why, false);
+      else buy(match, entry.item);
     } else if (entry.kind === "build") {
       const sim = build(match, entry.item, entry.x);
       if (sim) {
         runShot(sim);
         finishBuild(match);
-      }
+      } else refuse(buildPlanFor(match, entry.item, entry.x).reason || "it couldn't be built", false);
     } else if (entry.kind === "grant") {
       grant(match, entry.player, entry.amount);
     } else {

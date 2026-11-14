@@ -1,6 +1,7 @@
+import type { Ammo } from "./armory";
 import type { DeployRules } from "./deploy";
 import { FORTIFICATIONS, type FortId, type Fortification } from "./fortify";
-import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
+import { BASIC_WEAPONS, HEAVY_MORTAR, STANDARD_SHELL, type Weapon } from "./weapons";
 
 /*
  * Versioned rules. A saved match is its seed plus what the players did,
@@ -12,7 +13,7 @@ import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
  * every id and fails if history moves.
  */
 
-export type RulesId = 1 | 2 | 3 | 4 | 5 | 6;
+export type RulesId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 /** Per-material numbers, indexed by material id (AIR, SOIL, ROCK, REINFORCED; see terrain.ts). */
 export interface BlastRules {
@@ -60,10 +61,12 @@ export interface Rules {
   turnLimit: number | null;
   /** Round 0, deployment before the first shot (see deploy.ts), or null to start at the spawns with nothing. */
   deployment: DeployRules | null;
+  /** Premium ammunition for sale alongside the shop (see armory.ts), or null for none. */
+  armory: readonly Ammo[] | null;
 }
 
 /** Phases 3-4: one material, round craters, no cover. Version 1 saves. */
-export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false, shop: null, collapse: false, turnLimit: null, deployment: null });
+export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false, shop: null, collapse: false, turnLimit: null, deployment: null, armory: null });
 
 /** Phase 5a: soil, rock and reinforced ground; blast resistance and cover. */
 export const RULES_2: Rules = Object.freeze({
@@ -82,6 +85,7 @@ export const RULES_2: Rules = Object.freeze({
   collapse: false,
   turnLimit: null,
   deployment: null,
+  armory: null,
 });
 
 /** Phase 5b: rules 2's ground plus outcrops near the surface, three basic weapons (Mortar, Spike, Scatter) and a gradually changing wind. */
@@ -97,6 +101,7 @@ export const RULES_3: Rules = Object.freeze({
   collapse: false,
   turnLimit: null,
   deployment: null,
+  armory: null,
 });
 
 /** Phase 5c: rules 3 plus gem deposits, found and collected by blasting. */
@@ -112,18 +117,24 @@ export const RULES_5: Rules = Object.freeze({ ...RULES_4, id: 5, shop: FORTIFICA
  */
 export const RULES_6: Rules = Object.freeze({ ...RULES_5, id: 6, deployment: Object.freeze({ startGems: 8, zone: Object.freeze([0.04, 0.4] as const) }) });
 
-/** What new matches are played with. */
-export const CURRENT_RULES = RULES_6;
+/**
+ * Phase 5f: rules 6 plus premium ammunition, bought in round 0 or between
+ * shots and held two at a time: the Heavy Mortar. Provisional price.
+ */
+export const RULES_7: Rules = Object.freeze({ ...RULES_6, id: 7, armory: Object.freeze([Object.freeze({ id: "heavy-mortar", weapon: HEAVY_MORTAR, price: 3, hold: 2 })] as Ammo[]) });
 
-const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5, 6: RULES_6 };
+/** What new matches are played with. */
+export const CURRENT_RULES = RULES_7;
+
+const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5, 6: RULES_6, 7: RULES_7 };
 
 export function isRulesId(v: unknown): v is RulesId {
-  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6;
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6 || v === 7;
 }
 
-/** The weapon with this id in a set of rules, or undefined. */
+/** The weapon with this id in a set of rules (a basic weapon, or premium ammunition's), or undefined. */
 export function weaponIn(rules: Rules, id: string): Weapon | undefined {
-  return rules.arsenal.find((w) => w.id === id);
+  return rules.arsenal.find((w) => w.id === id) ?? rules.armory?.find((a) => a.id === id)?.weapon;
 }
 
 /** The fortification with this id in a set of rules' shop, or undefined. */

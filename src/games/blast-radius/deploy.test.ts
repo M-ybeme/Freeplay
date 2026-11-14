@@ -1,3 +1,4 @@
+import { shopItems } from "./armory";
 import { describe, expect, it } from "vitest";
 import { MAX_SETUP_SLOPE, emplacementProblem, nearestEmplacement, repositionTank, territory, type DeployOrders } from "./deploy";
 import { defaultSpot } from "./fortify";
@@ -180,7 +181,7 @@ describe("saving a deployment", () => {
 });
 
 describe("moving the tank after building (round 0)", () => {
-  const SHOP = RULES_6.shop!;
+  const SHOP = shopItems(RULES_6);
   it("moves freely with a wall standing elsewhere, re-checking the wall at each step", () => {
     const m = newMatch(3, "flats", RULES_6);
     const x = m.tanks[0].x;

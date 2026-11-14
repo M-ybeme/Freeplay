@@ -1,4 +1,5 @@
-import { applyBuild, planBuild, type BuildPlan, type FortId, type Fortification } from "./fortify";
+import { itemIn, type AmmoId, type AmmoStock, type ShopId, type ShopItem } from "./armory";
+import { applyBuild, planBuild, type BuildPlan, type FortId } from "./fortify";
 import { TANK_W, placeTank, type PlayerId, type Tank } from "./tanks";
 import { cloneTerrain, surfaceY, type Terrain } from "./terrain";
 
@@ -25,7 +26,8 @@ export interface DeployRules {
   zone: readonly [number, number];
 }
 
-export type DeployAction = { kind: "buy"; item: FortId } | { kind: "build"; item: FortId; x: number };
+/** Buying takes anything for sale (rules 7 add ammunition); only fortifications are built. */
+export type DeployAction = { kind: "buy"; item: ShopId } | { kind: "build"; item: FortId; x: number };
 
 export interface DeployOrders {
   /** The column the tank sets up at. */
@@ -40,6 +42,8 @@ export interface Camp {
   purse: [number, number];
   spent: [number, number];
   stock: [Record<FortId, number>, Record<FortId, number>];
+  /** Premium rounds held (rules 7+; always empty before). */
+  ammo: [AmmoStock, AmmoStock];
 }
 
 /** Steepest ground a tank can be set up on (radians, across its length). */
@@ -77,22 +81,35 @@ export function nearestEmplacement(t: Terrain, rules: DeployRules, player: Playe
 /** "a wall", "an earthwork". */
 export const an = (name: string) => `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name.toLowerCase()}`;
 
-const price = (shop: readonly Fortification[], item: FortId) => shop.find((f) => f.id === item);
+/** How many of `item` a player holds in a camp (or match): fortifications unbuilt, rounds unfired. */
+export function heldIn(camp: Pick<Camp, "stock" | "ammo">, player: PlayerId, item: ShopItem): number {
+  return item.kind === "fort" ? camp.stock[player][item.id] : (camp.ammo[player][item.id] ?? 0);
+}
 
-/** Why `player` can't buy `item` in their camp now, or null. */
-export function campBuyProblem(camp: Camp, shop: readonly Fortification[], player: PlayerId, item: FortId): string | null {
-  const f = price(shop, item);
+/** Why `player` can't buy `item` now (in a camp, or the match: they share these fields), or null. Rules: what they hold, and their gems. */
+export function campBuyProblem(camp: Pick<Camp, "stock" | "ammo" | "purse">, items: readonly ShopItem[], player: PlayerId, id: string): string | null {
+  const f = itemIn(items, id);
   if (!f) return "That isn't for sale.";
-  if (camp.stock[player][item] >= f.hold) return f.hold === 1 ? `You already hold ${an(f.name)}: build it first.` : `You can hold ${f.hold} at a time: build one first.`;
+  const use = f.kind === "fort" ? "build" : "fire";
+  if (heldIn(camp, player, f) >= f.hold) return f.hold === 1 ? `You already hold ${an(f.name)}: ${use} it first.` : `You can hold ${f.hold} at a time: ${use} one first.`;
   if (camp.purse[player] < f.price) return `Not enough gems: ${an(f.name)} costs ${f.price} and you have ${camp.purse[player]}.`;
   return null;
 }
 
+/** `player` buys `id` in the camp (or match), which must be allowed (see campBuyProblem). */
+export function campBuy(camp: Pick<Camp, "stock" | "ammo" | "purse" | "spent">, items: readonly ShopItem[], player: PlayerId, id: string): void {
+  const f = itemIn(items, id)!;
+  camp.purse[player] -= f.price;
+  camp.spent[player] += f.price;
+  if (f.kind === "fort") camp.stock[player][f.id] += 1;
+  else camp.ammo[player][f.id as AmmoId] = (camp.ammo[player][f.id as AmmoId] ?? 0) + 1;
+}
+
 /** Where `item` would go at column x in `player`'s camp, and whether it can: inside their territory, held, and allowed by the ground. */
-export function campBuildPlan(camp: Camp, rules: DeployRules, shop: readonly Fortification[], player: PlayerId, item: FortId, x: number): BuildPlan {
+export function campBuildPlan(camp: Camp, rules: DeployRules, items: readonly ShopItem[], player: PlayerId, item: FortId, x: number): BuildPlan {
   const plan = planBuild(camp.terrain, camp.tanks, player, item, x);
-  const f = price(shop, item);
-  if (!f) return { ...plan, ok: false, reason: "That isn't for sale." };
+  const f = itemIn(items, item);
+  if (!f || f.kind !== "fort") return { ...plan, ok: false, reason: "That isn't for sale." };
   if (plan.cells.length) {
     const [a, b] = territory(rules, camp.terrain.w, player);
     const out = plan.cells.some((i) => {
@@ -117,7 +134,7 @@ const REPOSITION_REACH = 120;
  * column where they do (so it can be set up past its own wall). A bunker holds the tank where it is: it's built
  * round it. Returns the new column, or the old one and why not.
  */
-export function repositionTank(base: Camp, rules: DeployRules, shop: readonly Fortification[], player: PlayerId, orders: DeployOrders, dx: number): { x: number; reason: string | null } {
+export function repositionTank(base: Camp, rules: DeployRules, shop: readonly ShopItem[], player: PlayerId, orders: DeployOrders, dx: number): { x: number; reason: string | null } {
   if (orders.actions.some((a) => a.kind === "build" && a.item === "bunker")) return { x: orders.x, reason: "Your bunker holds your tank in place: undo it to move." };
   const clampX = (x: number) => Math.max(0, Math.min(base.terrain.w - 1, x));
   const target = clampX(orders.x + dx);
@@ -140,7 +157,7 @@ export function repositionTank(base: Camp, rules: DeployRules, shop: readonly Fo
  * first that can't be done. Returns null if they all could, otherwise why
  * not and which (-1 for the emplacement).
  */
-export function applyOrders(camp: Camp, rules: DeployRules, shop: readonly Fortification[], player: PlayerId, orders: DeployOrders): { at: number; reason: string } | null {
+export function applyOrders(camp: Camp, rules: DeployRules, shop: readonly ShopItem[], player: PlayerId, orders: DeployOrders): { at: number; reason: string } | null {
   const problem = emplacementProblem(camp.terrain, rules, player, orders.x);
   if (problem) return { at: -1, reason: problem };
   const k = camp.tanks.findIndex((t) => t.id === player);
@@ -150,10 +167,7 @@ export function applyOrders(camp: Camp, rules: DeployRules, shop: readonly Forti
     if (a.kind === "buy") {
       const why = campBuyProblem(camp, shop, player, a.item);
       if (why) return { at: i, reason: why };
-      const f = price(shop, a.item)!;
-      camp.purse[player] -= f.price;
-      camp.spent[player] += f.price;
-      camp.stock[player][a.item] += 1;
+      campBuy(camp, shop, player, a.item);
     } else {
       const plan = campBuildPlan(camp, rules, shop, player, a.item, a.x);
       if (!plan.ok) return { at: i, reason: plan.reason };
@@ -176,6 +190,7 @@ export function copyCamp(camp: Camp, shareGround = false): Camp {
     purse: [...camp.purse] as [number, number],
     spent: [...camp.spent] as [number, number],
     stock: [{ ...camp.stock[0] }, { ...camp.stock[1] }],
+    ammo: [{ ...camp.ammo[0] }, { ...camp.ammo[1] }],
   };
 }
 
