@@ -79,6 +79,8 @@ interface Props {
    * orange where it can't. Replaces the aim guide while shown.
    */
   plan?: { cells: readonly number[]; ok: boolean } | null;
+  /** Deployment (rules 6+): the deploying player's territory, everything outside it dimmed and its edges marked. */
+  zone?: { x0: number; x1: number; player: PlayerId } | null;
   /** Buttons either side of the minimap (the row shows only in the follow view). */
   navStart?: ReactNode;
   navEnd?: ReactNode;
@@ -528,6 +530,28 @@ export function Battlefield(props: Props) {
         if (p.world.terrain.cells[gem.y * W + gem.x] === AIR) continue; // going now
         const gp = toScreen(next, gem.x + 0.5, gem.y + 0.5);
         drawGem(ctx, gp.x, gp.y, gem.value, s);
+      }
+
+      // Deployment: the territory the player may set up and build in.
+      if (p.zone) {
+        const a = toScreen(next, p.zone.x0, 0).x;
+        const b = toScreen(next, p.zone.x1 + 1, 0).x;
+        ctx.save();
+        ctx.fillStyle = "rgba(5, 3, 12, 0.5)";
+        if (a > 0) ctx.fillRect(0, 0, a, h);
+        if (b < w) ctx.fillRect(b, 0, w - b, h);
+        ctx.strokeStyle = t.players[p.zone.player];
+        ctx.globalAlpha = 0.8;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 5]);
+        for (const x of [a, b]) {
+          if (x <= 0 || x >= w) continue;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       // A fortification being placed.

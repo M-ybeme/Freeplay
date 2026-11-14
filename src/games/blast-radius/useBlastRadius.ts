@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGameStorage } from "../../hooks/useGameStorage";
 import { readJSON, writeJSON } from "../../services/storage/localStorage";
+import { an, campBuildPlan, campBuyProblem, repositionTank, type DeployOrders } from "./deploy";
 import { startSpot, type FortId } from "./fortify";
 import {
   NAMES,
@@ -9,6 +10,9 @@ import {
   buildPlanFor,
   buy as buyFort,
   buyProblem,
+  commitDeployment,
+  deployer,
+  draftDeployment,
   finishBuild,
   chooseWeapon,
   clampAim,
@@ -30,7 +34,7 @@ import {
 } from "./logic";
 import { fortIn, weaponIn } from "./rules";
 import { advance, runShot, type Aim, type ShotSim } from "./shot";
-import type { PlayerId } from "./tanks";
+import { placeTank, type PlayerId } from "./tanks";
 import { PRESET_INFO, unionRect, type Rect } from "./terrain";
 
 /*
@@ -45,12 +49,18 @@ import { PRESET_INFO, unionRect, type Rect } from "./terrain";
  * turn's action is placing one they hold instead of firing. Building runs
  * through the same shot -> pause steps.
  *
+ * Under rules with deployment (6+) the match opens in the deploy phase:
+ * a cover screen asks the other player to look away, the deploying player
+ * drafts their orders on a private copy of the field (nothing in the match
+ * changes), commits, and the cover goes up again for the next. Once both
+ * are in, both are revealed together and the first turn begins.
+ *
  * Shots play at the simulation's fixed step (see shot.ts `advance`), so
  * what's on screen is exactly what the rules computed. The match is
  * saved as its seed and log after every turn (see logic.ts).
  */
 
-export type Phase = "aim" | "shot" | "pause" | "over";
+export type Phase = "deploy" | "aim" | "shot" | "pause" | "over";
 
 const MATCH_KEY = "freeplay:blast-radius:match";
 /** How long the result of a shot stays on screen before the next turn. */
@@ -94,6 +104,39 @@ function article(name: string): string {
   return `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name.toLowerCase()}`;
 }
 
+/** A fresh draft: the deploying player's tank where it spawned, nothing bought. */
+function freshDraft(m: Match): DeployOrders {
+  const p = deployer(m) ?? 0;
+  return { x: m.tanks[p].x, actions: [] };
+}
+
+function orderOf(m: Match, p: PlayerId): DeployOrders | null {
+  const e = m.log.find((x) => x.kind === "deploy" && x.player === p);
+  return e && e.kind === "deploy" ? { x: e.x, actions: e.actions } : null;
+}
+
+function list(parts: string[]): string {
+  return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/** "a bunker" or "2 earthworks". */
+function some(m: Match, id: FortId, n: number): string {
+  const name = fortIn(m.rules, id)!.name;
+  return n > 1 ? `${n} ${name.toLowerCase()}s` : an(name);
+}
+
+/** What both players did in round 0, said when it's revealed (kept to two short lines: it shares the status line on a phone). */
+function revealText(m: Match): string {
+  const parts = ([0, 1] as const).map((p) => {
+    const built = new Map<FortId, number>();
+    for (const a of orderOf(m, p)?.actions ?? []) if (a.kind === "build") built.set(a.item, (built.get(a.item) ?? 0) + 1);
+    const held = (Object.entries(m.stock[p]) as [FortId, number][]).filter(([, n]) => n > 0).map(([id, n]) => some(m, id, n));
+    const did = built.size ? list([...built].map(([id, n]) => some(m, id, n))) : "nothing built";
+    return `P${p + 1}: ${did}${held.length ? ` (holds ${list(held)})` : ""}.`;
+  });
+  return `Revealed. ${parts.join(" ")}`;
+}
+
 function endText(m: Match): string {
   if (endedOnTime(m)) return m.winner === "draw" ? "Out of turns, level on health: it's a draw." : `Out of turns: ${NAMES[m.winner as PlayerId]} wins on health.`;
   return m.winner === "draw" ? "Both tanks destroyed: it's a draw." : `${NAMES[m.winner as PlayerId]} wins!`;
@@ -102,9 +145,9 @@ function endText(m: Match): string {
 export function useBlastRadius() {
   const [choice, setChoice] = useGameStorage<PresetChoice>("blast-radius", "preset", "random");
   const [match, setMatch] = useState<Match>(() => loadSaved() ?? newMatch(newSeed(), choice));
-  const [phase, setPhase] = useState<Phase>(() => (match.winner !== null ? "over" : "aim"));
+  const [phase, setPhase] = useState<Phase>(() => (match.winner !== null ? "over" : match.deploy ? "deploy" : "aim"));
   const [aim, setAimState] = useState<Aim>(() => match.aims[match.turn]);
-  const [message, setMessage] = useState(() => (match.winner !== null ? endText(match) : `${PRESET_INFO[match.preset].name}. ${turnText(match)}`));
+  const [message, setMessage] = useState(() => (match.winner !== null ? endText(match) : match.deploy ? `${PRESET_INFO[match.preset].name}. Round 0: deployment.` : `${PRESET_INFO[match.preset].name}. ${turnText(match)}`));
   const [version, setVersion] = useState(0);
   const [focus, setFocus] = useState({ target: match.turn as PlayerId, key: 0 });
   const [pendingNew, setPendingNew] = useState<PresetChoice | null>(null);
@@ -116,6 +159,10 @@ export function useBlastRadius() {
   /** Where the fortification being placed would go (the column of its middle). */
   const [spot, setSpot] = useState(0);
   const dirty = useRef<Rect | "all" | null>("all");
+  /** Round 0 (rules 6+): the cover screen between players, the deploying player's draft orders, and whether they're placing the tank or building. */
+  const [curtain, setCurtain] = useState(() => match.deploy !== null);
+  const [draft, setDraft] = useState<DeployOrders>(() => freshDraft(match));
+  const [deployMode, setDeployMode] = useState<"tank" | "build">("tank");
 
   const bump = () => setVersion((v) => v + 1);
 
@@ -139,9 +186,12 @@ export function useBlastRadius() {
       dirty.current = "all";
       setMatch(m);
       setMode("fire");
-      setPhase("aim");
+      setPhase(m.deploy ? "deploy" : "aim");
+      setCurtain(m.deploy !== null);
+      setDraft(freshDraft(m));
+      setDeployMode("tank");
       setAimState(m.aims[0]);
-      setMessage(`${PRESET_INFO[m.preset].name}. ${turnText(m)}`);
+      setMessage(m.deploy ? `${PRESET_INFO[m.preset].name}. Round 0: deployment.` : `${PRESET_INFO[m.preset].name}. ${turnText(m)}`);
       setFocus((f) => ({ target: 0, key: f.key + 1 }));
       setPendingNew(null);
       writeJSON(MATCH_KEY, saveOf(m));
@@ -292,6 +342,111 @@ export function useBlastRadius() {
     bump();
   }, [phase, mode, match, item, spot]);
 
+  /* ---------- Round 0 ---------- */
+
+  const deploying = phase === "deploy" ? deployer(match) : null;
+  // The draft carried out on a private copy; while the emplacement itself is refused, the tank is still shown where the player put it.
+  const drafted = useMemo(() => {
+    if (deploying === null) return null;
+    const d = draftDeployment(match, deploying, draft);
+    if (d.problem?.at === -1) d.camp.tanks[deploying] = { ...placeTank(match.terrain, deploying, draft.x), health: match.tanks[deploying].health };
+    return d;
+  }, [deploying, match, draft]);
+  // A bunker always goes round the tank; anything else where the player has put it.
+  const deployX = item === "bunker" && drafted ? drafted.camp.tanks[deploying!].x : Math.round(spot);
+  const deployPlan = useMemo(
+    () => (drafted && deployMode === "build" && match.rules.deployment && match.rules.shop ? campBuildPlan(drafted.camp, match.rules.deployment, match.rules.shop, deploying!, item, deployX) : null),
+    [drafted, deployMode, match, deploying, item, deployX],
+  );
+  const bunkered = draft.actions.some((a) => a.kind === "build" && a.item === "bunker");
+  const deployBuyProblem = (id: FortId) => (drafted && match.rules.shop ? campBuyProblem(drafted.camp, match.rules.shop, deploying!, id) : "Not deploying.");
+
+  const deploy = {
+    player: deploying,
+    curtain,
+    camp: drafted?.camp ?? null,
+    /** Why the draft can't be committed as it stands, or null. */
+    problem: drafted?.problem?.reason ?? null,
+    draft,
+    mode: deployMode,
+    /** The tank moves freely until a bunker is built round it (other structures are re-checked as it moves). */
+    canMove: !bunkered,
+    plan: deployPlan,
+    begin: () => {
+      if (deploying === null) return;
+      setCurtain(false);
+      setDeployMode("tank");
+      setMessage(`${NAMES[deploying]}: set up anywhere in your territory, then buy and build. ${match.purse[deploying]} gems to spend.`);
+      setFocus((f) => ({ target: deploying, key: f.key + 1 }));
+      bump();
+    },
+    setMode: (m: "tank" | "build") => {
+      if (!drafted || deploying === null) return;
+      if (m === "build") setSpot(startSpot(drafted.camp.terrain, drafted.camp.tanks, deploying, item));
+      setDeployMode(m);
+    },
+    moveTank: (dx: number) => {
+      if (deploying === null || !match.rules.deployment || !match.rules.shop) return;
+      const to = repositionTank(match, match.rules.deployment, match.rules.shop, deploying, draft, dx);
+      if (to.reason) setMessage(to.reason);
+      if (to.x !== draft.x) setDraft((d) => ({ ...d, x: to.x }));
+    },
+    chooseItem: (id: FortId) => {
+      setItem(id);
+      if (drafted && deploying !== null) setSpot(startSpot(drafted.camp.terrain, drafted.camp.tanks, deploying, id));
+    },
+    buyProblem: deployBuyProblem,
+    buy: (id: FortId) => {
+      const why = deployBuyProblem(id);
+      if (why) {
+        setMessage(why);
+        return;
+      }
+      const f = fortIn(match.rules, id)!;
+      setDraft((d) => ({ ...d, actions: [...d.actions, { kind: "buy", item: id }] }));
+      setMessage(`Bought ${an(f.name)} for ${f.price}.`);
+    },
+    build: () => {
+      if (!deployPlan) return;
+      if (!deployPlan.ok) {
+        setMessage(deployPlan.reason);
+        return;
+      }
+      setDraft((d) => ({ ...d, actions: [...d.actions, { kind: "build", item, x: deployX }] }));
+      setMessage(`Built ${an(fortIn(match.rules, item)!.name)}.`);
+    },
+    undo: () => {
+      const last = draft.actions[draft.actions.length - 1];
+      if (!last) return;
+      setDraft((d) => ({ ...d, actions: d.actions.slice(0, -1) }));
+      setMessage(`Undone: ${last.kind === "buy" ? "bought" : "built"} ${an(fortIn(match.rules, last.item)!.name)}.`);
+    },
+    ready: () => {
+      if (deploying === null) return;
+      const why = commitDeployment(match, draft);
+      if (why) {
+        setMessage(why);
+        return;
+      }
+      writeJSON(MATCH_KEY, saveOf(match));
+      if (match.deploy) {
+        // The next player, behind the cover.
+        setCurtain(true);
+        setDraft(freshDraft(match));
+        setMessage(`${NAMES[deploying]} is ready.`);
+      } else {
+        dirty.current = "all";
+        setPhase("aim");
+        setMode("fire");
+        setAimState(match.aims[0]);
+        setFocus((f) => ({ target: 0, key: f.key + 1 }));
+        setMessage(revealText(match));
+      }
+      setDeployMode("tank");
+      bump();
+    },
+  };
+
   const inProgress = match.winner === null && match.log.length > 0;
 
   return {
@@ -347,10 +502,12 @@ export function useBlastRadius() {
     chooseItem,
     spot,
     /** Moves the placement by dx columns (rules 5+). */
-    nudgeSpot: (dx: number) => phase === "aim" && setSpot((x) => Math.max(0, Math.min(match.terrain.w - 1, x + dx))),
+    nudgeSpot: (dx: number) => (phase === "aim" || phase === "deploy") && setSpot((x) => Math.max(0, Math.min(match.terrain.w - 1, x + dx))),
     plan,
     buy,
     buyProblem: (id: FortId) => buyProblem(match, id),
     build,
+    /** Round 0 (rules 6+). */
+    deploy,
   };
 }

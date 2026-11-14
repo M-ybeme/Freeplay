@@ -1,3 +1,4 @@
+import { applyOrders, copyCamp, isDeployOrders, type Camp, type DeployOrders } from "./deploy";
 import { applyBuild, planBuild, type BuildPlan, type FortId } from "./fortify";
 import { addGems, settleGems, type Gem, type Mining } from "./gems";
 import { deriveSeed, makeRng } from "./rng";
@@ -45,7 +46,17 @@ export type LogEntry =
   | { kind: "edit"; edit: TerrainEdit }
   | { kind: "buy"; item: FortId }
   | { kind: "build"; item: FortId; x: number }
-  | { kind: "grant"; player: PlayerId; amount: number };
+  | { kind: "grant"; player: PlayerId; amount: number }
+  | ({ kind: "deploy"; player: PlayerId } & DeployOrders);
+
+/**
+ * How a match is set up beyond its rules (rules 6+): starting gems, for
+ * now. Saved with the match; a later Training or Custom Duel mode can set
+ * more here without new rules. Anything left out takes the rules' default.
+ */
+export interface MatchSetup {
+  startGems?: number;
+}
 
 /** How many of each fortification a player holds, bought but not yet built. */
 export type Stock = Record<FortId, number>;
@@ -109,6 +120,16 @@ export interface Match {
   spent: [number, number];
   /** Gems each player was given by the development tools. */
   granted: [number, number];
+  /** Gems each player started with (rules 6+). Always: purse + spent = collected + granted + allowance. */
+  allowance: [number, number];
+  /** How the match was set up (rules 6+). */
+  setup: MatchSetup;
+  /**
+   * Round 0 (rules 6+) while it lasts: each player's committed orders, kept
+   * apart until both are in; null once the battle has begun (or under rules
+   * without deployment).
+   */
+  deploy: { orders: [DeployOrders | null, DeployOrders | null] } | null;
   /** Fortifications each player has bought and not yet built (rules 5+). */
   stock: [Stock, Stock];
   winner: Winner;
@@ -155,9 +176,10 @@ export function windWalk(seed: number, turnNumber: number): number {
   return w;
 }
 
-export function newMatch(seed: number, choice: PresetChoice = "random", rules: Rules = CURRENT_RULES): Match {
+export function newMatch(seed: number, choice: PresetChoice = "random", rules: Rules = CURRENT_RULES, setup: MatchSetup = {}): Match {
   const b = generateBattlefield(seed, choice, undefined, undefined, { rock: rules.rock, outcrops: rules.outcrops, settle: rules.collapse });
   const gems = rules.gems ? addGems(b) : [];
+  const start = rules.deployment ? Math.max(0, Math.floor(setup.startGems ?? rules.deployment.startGems)) : 0;
   return {
     rules,
     seed,
@@ -172,9 +194,12 @@ export function newMatch(seed: number, choice: PresetChoice = "random", rules: R
     weapons: [rules.arsenal[0].id, rules.arsenal[0].id],
     lastShots: [null, null],
     gems,
-    purse: [0, 0],
+    purse: [start, start],
     spent: [0, 0],
     granted: [0, 0],
+    allowance: [start, start],
+    setup: rules.deployment ? { ...setup } : {},
+    deploy: rules.deployment ? { orders: [null, null] } : null,
     stock: [emptyStock(), emptyStock()],
     winner: null,
     log: [],
@@ -307,6 +332,7 @@ export function buyProblem(match: Match, item: FortId, player: PlayerId = match.
   const f = fortIn(match.rules, item);
   if (!f) return "There's no shop in this match.";
   if (match.winner !== null) return "The match is over.";
+  if (match.deploy) return "Deployment isn't over yet.";
   if (match.stock[player][item] >= f.hold) return f.hold === 1 ? `You already hold ${an(f.name)}: build it first.` : `You can hold ${f.hold} at a time: build one first.`;
   const short = f.price - match.purse[player];
   if (short > 0) return `Not enough gems: ${an(f.name)} costs ${f.price} and you have ${match.purse[player]}.`;
@@ -331,6 +357,7 @@ export function buildPlanFor(match: Match, item: FortId, x: number, player: Play
   const f = fortIn(match.rules, item);
   if (!f) return { ...plan, ok: false, reason: "There's no shop in this match." };
   if (match.winner !== null) return { ...plan, ok: false, reason: "The match is over." };
+  if (match.deploy) return { ...plan, ok: false, reason: "Deployment isn't over yet." };
   if (match.stock[player][item] < 1) return { ...plan, ok: false, reason: `Buy ${an(f.name)} first.` };
   return plan;
 }
@@ -362,6 +389,53 @@ export function grant(match: Match, player: PlayerId, amount: number): void {
   match.purse[player] += amount;
   match.granted[player] += amount;
   match.log.push({ kind: "grant", player, amount });
+}
+
+/* ---------- Round 0: deployment (rules 6+) ---------- */
+
+/** Who deploys next, or null once deployment is over (or the rules have none). */
+export function deployer(match: Match): PlayerId | null {
+  if (!match.deploy) return null;
+  return match.deploy.orders[0] === null ? 0 : 1;
+}
+
+/**
+ * `player`'s orders carried out on a private copy of the match as it
+ * stands (the other player's orders, committed or not, are never in it).
+ * For drafting: what the player sees while deciding, and whether the
+ * orders can all be done.
+ */
+export function draftDeployment(match: Match, player: PlayerId, orders: DeployOrders): { camp: Camp; problem: { at: number; reason: string } | null } {
+  const camp = copyCamp(match, !orders.actions.some((a) => a.kind === "build"));
+  const problem = match.rules.deployment && match.rules.shop ? applyOrders(camp, match.rules.deployment, match.rules.shop, player, orders) : { at: -1, reason: "There's no deployment in this match." };
+  return { camp, problem };
+}
+
+/**
+ * The deploying player commits their orders. Nothing changes on the field
+ * until both have: then Player 1's orders and Player 2's are carried out
+ * together and the battle begins with Player 1 to fire. Returns why not,
+ * or null if committed.
+ */
+export function commitDeployment(match: Match, orders: DeployOrders): string | null {
+  const player = deployer(match);
+  if (player === null || !match.deploy) return "Deployment is over.";
+  const { problem } = draftDeployment(match, player, orders);
+  if (problem) return problem.reason;
+  const copy: DeployOrders = { x: orders.x, actions: orders.actions.map((a) => ({ ...a })) };
+  match.deploy.orders[player] = copy;
+  match.log.push({ kind: "deploy", player, ...copy });
+  if (player === 0) {
+    match.turn = 1;
+    return null;
+  }
+  // Both in: the reveal. Territories don't overlap, so each player's orders do on the shared field just what they did on their own copy.
+  const [a, b] = match.deploy.orders as [DeployOrders, DeployOrders];
+  applyOrders(match, match.rules.deployment!, match.rules.shop!, 0, a);
+  applyOrders(match, match.rules.deployment!, match.rules.shop!, 1, b);
+  match.deploy = null;
+  match.turn = 0;
+  return null;
 }
 
 /* ---------- Telling the players what happened ---------- */
@@ -418,11 +492,15 @@ export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
  * rules, and a classic match keeps being saved that way. Version 2 says
  * which rules it's played with.
  */
-export type SavedMatch = { version: 1; seed: number; choice: PresetChoice; log: LogEntry[] } | { version: 2; rules: RulesId; seed: number; choice: PresetChoice; log: LogEntry[] };
+export type SavedMatch =
+  | { version: 1; seed: number; choice: PresetChoice; log: LogEntry[] }
+  | { version: 2; rules: RulesId; seed: number; choice: PresetChoice; log: LogEntry[]; setup?: MatchSetup };
 
 export function saveOf(match: Match): SavedMatch {
   const base = { seed: match.seed, choice: match.choice, log: match.log.slice() };
-  return match.rules.id === 1 ? { version: 1, ...base } : { version: 2, rules: match.rules.id, ...base };
+  if (match.rules.id === 1) return { version: 1, ...base };
+  // The setup only appears where it says something, so saves of earlier rules keep their exact shape.
+  return Object.keys(match.setup).length ? { version: 2, rules: match.rules.id, ...base, setup: { ...match.setup } } : { version: 2, rules: match.rules.id, ...base };
 }
 
 export function rulesOf(saved: SavedMatch): Rules {
@@ -441,6 +519,18 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
   const s = v as SavedMatch;
   if (!s || !(s.version === 1 || (s.version === 2 && isRulesId(s.rules)))) return false;
   const rules = rulesOf(s);
+  if (s.version === 2 && s.setup !== undefined) {
+    const st = s.setup;
+    if (!rules.deployment || typeof st !== "object" || st === null) return false;
+    if (st.startGems !== undefined && !(Number.isInteger(st.startGems) && st.startGems >= 0 && st.startGems <= 999)) return false;
+  }
+  // Under rules with deployment, the log opens with Player 1's orders then Player 2's, and has none after.
+  if (Array.isArray(s.log)) {
+    const deploys = s.log.map((e, i) => (e?.kind === "deploy" ? i : -1)).filter((i) => i >= 0);
+    if (!rules.deployment && deploys.length) return false;
+    if (rules.deployment && !deploys.every((i, k) => i === k && (s.log[i] as { player: unknown }).player === k)) return false;
+    if (rules.deployment && s.log.length > deploys.length && deploys.length < 2) return false;
+  }
   const shotOk = (e: { angle: unknown; power: unknown; weapon?: unknown }) =>
     Number.isFinite(e.angle) && Number.isFinite(e.power) && (e.weapon === undefined || (typeof e.weapon === "string" && weaponIn(rules, e.weapon) !== undefined));
   return (
@@ -453,6 +543,7 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
       if (e?.kind === "buy") return fortIn(rules, e.item) !== undefined;
       if (e?.kind === "build") return fortIn(rules, e.item) !== undefined && Number.isFinite(e.x);
       if (e?.kind === "grant") return (e.player === 0 || e.player === 1) && Number.isInteger(e.amount) && e.amount > 0;
+      if (e?.kind === "deploy") return isDeployOrders(e) && e.actions.every((a) => fortIn(rules, a.item) !== undefined);
       return false;
     })
   );
@@ -460,10 +551,13 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
 
 /** Rebuilds a match by replaying its log; the physics is deterministic, so it ends exactly where it was. */
 export function restore(saved: SavedMatch): Match {
-  const match = newMatch(saved.seed, saved.choice, rulesOf(saved));
+  const match = newMatch(saved.seed, saved.choice, rulesOf(saved), saved.version === 2 ? (saved.setup ?? {}) : {});
   for (const entry of saved.log) {
     if (match.winner !== null) break;
-    if (entry.kind === "shot") {
+    if (match.deploy && entry.kind !== "deploy") break; // can't happen in a valid save
+    if (entry.kind === "deploy") {
+      commitDeployment(match, { x: entry.x, actions: entry.actions });
+    } else if (entry.kind === "shot") {
       const sim = runShot(fire(match, { angle: entry.angle, power: entry.power }, entry.weapon));
       finishTurn(match, sim);
     } else if (entry.kind === "buy") {

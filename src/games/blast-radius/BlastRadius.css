@@ -711,6 +711,18 @@
   color: var(--hot-pink);
 }
 
+/* Round 0 (rules 6+): the cover between players reuses the result panel; its title is longer. */
+.br-curtain .br-over__title {
+  font-size: 1.1rem;
+}
+
+/* Deployment, placing the tank: Undo sits where the fortifications go in build mode. */
+.br-undo {
+  grid-area: forts;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
 /* ---------- Short landscape: field left, everything else on the right ---------- */
 
 /*
@@ -905,6 +917,11 @@
  * 44px.
  */
 @media (orientation: landscape) and (max-height: 370px) {
+  /* The fortification spot ("On tank", "+34") shares a narrow row with two 44px arrows here. */
+  .br-ctl--place .br-ctl__value output {
+    font-size: 0.75rem;
+  }
+
   .br__play {
     grid-template-columns: auto minmax(15rem, 1fr);
     grid-template-rows: auto 1fr auto;

@@ -388,3 +388,46 @@ describe("golden replays: rules 5 (version 2 saves)", () => {
     `);
   });
 });
+
+/** Saves written by rules 6 (Phase 5e: round 0, hidden deployment with starting gems). */
+const RULES_6_SAVES: Record<string, string> = {
+  "mountains, deployed and fought": JSON.stringify({
+    version: 2,
+    rules: 6,
+    seed: 1234,
+    choice: "mountains",
+    log: [
+      { kind: "deploy", player: 0, x: 130, actions: [{ kind: "buy", item: "bunker" }, { kind: "build", item: "bunker", x: 130 }] },
+      { kind: "deploy", player: 1, x: 1050, actions: [{ kind: "buy", item: "wall" }, { kind: "build", item: "wall", x: 1016 }, { kind: "buy", item: "earthwork" }] },
+      ...armed([["mortar", 60, 62], ["spike", 120, 64], ["scatter", 55, 60], ["mortar", 118, 66]]),
+    ],
+  }),
+};
+
+describe("golden replays: rules 6 (version 2 saves)", () => {
+  it("mountains, deployed and fought", () => {
+    const m = replay(RULES_6_SAVES["mountains, deployed and fought"]);
+    expect(m.turnNumber).toBe(4);
+    expect(m).toMatchInlineSnapshot(`
+      {
+        "cells": "810ad309",
+        "gems": "4e6ae54d",
+        "health": [
+          84,
+          100,
+        ],
+        "purse": [
+          1,
+          3,
+        ],
+        "spent": [
+          8,
+          6,
+        ],
+        "state": "fa2d2ed7",
+        "stock": "34519fda",
+        "turnNumber": 4,
+      }
+    `);
+  });
+});

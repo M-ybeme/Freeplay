@@ -1,3 +1,4 @@
+import type { DeployRules } from "./deploy";
 import { FORTIFICATIONS, type FortId, type Fortification } from "./fortify";
 import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
 
@@ -11,7 +12,7 @@ import { BASIC_WEAPONS, STANDARD_SHELL, type Weapon } from "./weapons";
  * every id and fails if history moves.
  */
 
-export type RulesId = 1 | 2 | 3 | 4 | 5;
+export type RulesId = 1 | 2 | 3 | 4 | 5 | 6;
 
 /** Per-material numbers, indexed by material id (AIR, SOIL, ROCK, REINFORCED; see terrain.ts). */
 export interface BlastRules {
@@ -57,10 +58,12 @@ export interface Rules {
    * no limit.
    */
   turnLimit: number | null;
+  /** Round 0, deployment before the first shot (see deploy.ts), or null to start at the spawns with nothing. */
+  deployment: DeployRules | null;
 }
 
 /** Phases 3-4: one material, round craters, no cover. Version 1 saves. */
-export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false, shop: null, collapse: false, turnLimit: null });
+export const CLASSIC_RULES: Rules = Object.freeze({ id: 1, blast: null, rock: false, outcrops: false, wind: "random", arsenal: Object.freeze([STANDARD_SHELL]), gems: false, shop: null, collapse: false, turnLimit: null, deployment: null });
 
 /** Phase 5a: soil, rock and reinforced ground; blast resistance and cover. */
 export const RULES_2: Rules = Object.freeze({
@@ -78,6 +81,7 @@ export const RULES_2: Rules = Object.freeze({
   shop: null,
   collapse: false,
   turnLimit: null,
+  deployment: null,
 });
 
 /** Phase 5b: rules 2's ground plus outcrops near the surface, three basic weapons (Mortar, Spike, Scatter) and a gradually changing wind. */
@@ -92,6 +96,7 @@ export const RULES_3: Rules = Object.freeze({
   shop: null,
   collapse: false,
   turnLimit: null,
+  deployment: null,
 });
 
 /** Phase 5c: rules 3 plus gem deposits, found and collected by blasting. */
@@ -100,13 +105,20 @@ export const RULES_4: Rules = Object.freeze({ ...RULES_3, id: 4, gems: true });
 /** Phase 5d: rules 4 plus a shop of fortifications bought with gems, unsupported ground crumbling, and a 60-turn limit. */
 export const RULES_5: Rules = Object.freeze({ ...RULES_4, id: 5, shop: FORTIFICATIONS, collapse: true, turnLimit: 60 });
 
-/** What new matches are played with. */
-export const CURRENT_RULES = RULES_5;
+/**
+ * Phase 5e: rules 5 plus round 0, deployment: each player starts with 8
+ * gems (provisional) and, in private, sets up anywhere in their outer 40%
+ * of the field and buys and builds before the first shot.
+ */
+export const RULES_6: Rules = Object.freeze({ ...RULES_5, id: 6, deployment: Object.freeze({ startGems: 8, zone: Object.freeze([0.04, 0.4] as const) }) });
 
-const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5 };
+/** What new matches are played with. */
+export const CURRENT_RULES = RULES_6;
+
+const ALL: Record<RulesId, Rules> = { 1: CLASSIC_RULES, 2: RULES_2, 3: RULES_3, 4: RULES_4, 5: RULES_5, 6: RULES_6 };
 
 export function isRulesId(v: unknown): v is RulesId {
-  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5;
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6;
 }
 
 /** The weapon with this id in a set of rules, or undefined. */

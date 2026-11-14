@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConfirmPrompt } from "../../components/ConfirmPrompt/ConfirmPrompt";
 import { Battlefield, type Tool, type ToolAction } from "./Battlefield";
-import type { FortId } from "./fortify";
+import type { FortId, Fortification } from "./fortify";
+import { territory } from "./deploy";
+import type { PlayerId } from "./tanks";
 import { NAMES, endedOnTime, type PresetChoice, type TerrainEdit } from "./logic";
 import { MAX_WIND } from "./shot";
 import { PRESETS, PRESET_INFO, REINFORCED, ROCK, SOIL } from "./terrain";
@@ -139,6 +141,96 @@ function spotText(offset: number): string {
   return offset > 0 ? `${offset} ▶` : `◀ ${-offset}`;
 }
 
+/**
+ * Choosing, buying and placing a fortification: the shop during the battle
+ * (rules 5+) and building during deployment (rules 6+). One button buys the
+ * chosen one if none is held, otherwise builds it.
+ */
+function FortPanel(p: {
+  player: PlayerId;
+  label: string;
+  shop: readonly Fortification[];
+  stock: Record<FortId, number>;
+  fort: Fortification;
+  disabled: boolean;
+  onChoose: (id: FortId) => void;
+  /** Where it would go, in words. */
+  place: string;
+  onPlace: (dx: number) => void;
+  canAct: boolean;
+  onAct: () => void;
+  /** The switch back to the other mode. */
+  mode: ReactNode;
+}) {
+  const held = p.stock[p.fort.id];
+  return (
+    <div className={`br-controls br-controls--p${p.player + 1} br-controls--build`} role="group" aria-label={p.label}>
+      <div className="fp-seg br-forts" role="group" aria-label="Fortification">
+        {p.shop.map((f) => {
+          const n = p.stock[f.id];
+          return (
+            <button
+              key={f.id}
+              type="button"
+              className="fp-seg__btn br-fort"
+              aria-pressed={p.fort.id === f.id}
+              disabled={p.disabled}
+              onClick={() => p.onChoose(f.id)}
+              aria-label={`${f.name}: ${f.price} gems${n ? `, holding ${n}` : ""}. ${f.blurb}`}
+              title={`${f.name}: ${f.blurb}`}
+            >
+              <FortIcon id={f.id} />
+              <span className="br-fort__price" aria-hidden="true">
+                <GemIcon />
+                {f.price}
+              </span>
+              {n > 0 && (
+                <span className="br-fort__held" aria-hidden="true">
+                  ×{n}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {p.mode}
+      <div className="br-ctl br-ctl--place">
+        <HoldButton label="Move it left" disabled={p.disabled || p.fort.id === "bunker"} onStep={() => p.onPlace(-2)}>
+          ◀
+        </HoldButton>
+        <span className="br-ctl__value">
+          <span className="br-ctl__cap" id="br-place-cap">
+            {p.fort.name}
+          </span>
+          <output aria-labelledby="br-place-cap">{p.place}</output>
+        </span>
+        <HoldButton label="Move it right" disabled={p.disabled || p.fort.id === "bunker"} onStep={() => p.onPlace(2)}>
+          ▶
+        </HoldButton>
+      </div>
+      <button type="button" className={`fp-btn ${held === 0 ? "fp-btn--secondary br-buy" : "fp-btn--primary br-fire"} br-act`} disabled={p.disabled || !p.canAct} onClick={p.onAct}>
+        {held === 0 ? (
+          <>
+            Buy <GemIcon />
+            {p.fort.price}
+          </>
+        ) : (
+          "Build"
+        )}
+      </button>
+    </div>
+  );
+}
+
+/** A tank, for the switch back to placing it during deployment. */
+function TankIcon() {
+  return (
+    <svg viewBox="0 0 24 18" width="24" height="18" aria-hidden="true" focusable="false" className="br-fort__icon">
+      <path d="M3 16h18l-2-5H5Z M8 11a4 4 0 0 1 8 0Z M14 9l7-4" fill="currentColor" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 /** Four corners: "show the whole field". */
 function WholeFieldIcon() {
   return (
@@ -188,13 +280,57 @@ export function BlastRadius() {
         : `Holding ${held} ${fort.name.toLowerCase()}${held === 1 ? "" : "s"}. Build it ${fort.id === "bunker" ? "round your tank" : "here"}? Building uses your turn.`;
   const primary = () => (held === 0 ? fort && g.buy(fort.id) : g.build());
 
+  // Round 0 (rules 6+): the deploying player works on a private copy of the field, shown only to them.
+  const dep = g.deploy;
+  const deploying = dep.player;
+  const drafting = deploying !== null && !dep.curtain && dep.camp !== null;
+  const camp = drafting ? dep.camp! : null;
+  const depFort = deploying !== null ? (shop?.find((f) => f.id === g.item) ?? null) : null;
+  const depHeld = camp && depFort ? camp.stock[deploying!][depFort.id] : 0;
+  const depBuyProblem = drafting && depFort ? dep.buyProblem(depFort.id) : null;
+  const depPrimary = () => (depHeld === 0 ? depFort && dep.buy(depFort.id) : dep.build());
+  const spawnOffset = camp ? Math.round(dep.draft.x - m.tanks[deploying!].x) : 0;
+  const deployHint = !drafting
+    ? null
+    : dep.mode === "build" && depFort
+      ? depHeld === 0
+        ? (depBuyProblem ?? `${depFort.blurb} ${camp!.purse[deploying!]} gems left.`)
+        : dep.plan && !dep.plan.ok
+          ? dep.plan.reason
+          : `Holding ${depHeld} ${depFort.name.toLowerCase()}${depHeld === 1 ? "" : "s"}. Build it ${depFort.id === "bunker" ? "round your tank" : "here"}?`
+      : (dep.problem ?? g.message);
+  const world = camp ? { terrain: camp.terrain, tanks: camp.tanks, gems: m.gems } : m;
+  const zone = drafting && m.rules.deployment ? (([x0, x1]) => ({ x0, x1, player: deploying! }))(territory(m.rules.deployment, m.terrain.w, deploying!)) : null;
+
   // Keys: arrows aim and set power (Shift for steps of 5), Space or Enter fires, W or 1-3 choose the weapon.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (g.phase !== "aim" || g.pendingNew !== null || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (g.pendingNew !== null || e.altKey || e.ctrlKey || e.metaKey) return;
       const el = e.target as HTMLElement;
       if (el.closest("input, select, textarea, [role=alertdialog]")) return;
       const step = e.shiftKey ? 5 : 1;
+      if (g.phase === "deploy") {
+        // Deployment: arrows move the tank (or the fortification), B switches, 1-3 choose, Space/Enter buys or builds, Enter (placing the tank) is Ready, Z undoes.
+        if (!drafting) return;
+        const placing = dep.mode === "build";
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          const dx = (e.key === "ArrowLeft" ? -2 : 2) * step;
+          if (placing) g.nudgeSpot(dx);
+          else dep.moveTank(dx);
+        } else if (e.key === "b" || e.key === "B") dep.setMode(placing ? "tank" : "build");
+        else if (placing && /^[1-9]$/.test(e.key) && Number(e.key) <= shop!.length) dep.chooseItem(shop![Number(e.key) - 1].id);
+        else if (placing && (e.key === " " || e.key === "Enter")) {
+          if (el.closest("button, a")) return;
+          depPrimary();
+        } else if (!placing && e.key === "Enter") {
+          if (el.closest("button, a")) return;
+          dep.ready();
+        } else if (e.key === "z" || e.key === "Z") dep.undo();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (g.phase !== "aim") return;
       if (building && (e.key === "ArrowLeft" || e.key === "ArrowRight")) g.nudgeSpot((e.key === "ArrowLeft" ? -2 : 2) * step);
       else if (shop && (e.key === "b" || e.key === "B")) g.setMode(building ? "fire" : "build");
       else if (building && /^[1-9]$/.test(e.key) && Number(e.key) <= shop!.length) g.chooseItem(shop![Number(e.key) - 1].id);
@@ -254,12 +390,16 @@ export function BlastRadius() {
                     {t.health}
                   </span>
                 </span>
-                {m.rules.gems && (
-                  <span className="br-player__gems" aria-label={`${m.purse[t.id]} ${m.purse[t.id] === 1 ? "gem" : "gems"}`}>
-                    <GemIcon />
-                    <span aria-hidden="true">{m.purse[t.id]}</span>
-                  </span>
-                )}
+                {m.rules.gems && (() => {
+                  // While drafting, the deploying player sees what their draft leaves them.
+                  const n = camp && t.id === deploying ? camp.purse[t.id] : m.purse[t.id];
+                  return (
+                    <span className="br-player__gems" aria-label={`${n} ${n === 1 ? "gem" : "gems"}`}>
+                      <GemIcon />
+                      <span aria-hidden="true">{n}</span>
+                    </span>
+                  );
+                })()}
               </div>
             );
           })}
@@ -272,17 +412,17 @@ export function BlastRadius() {
         </div>
 
         <Battlefield
-          world={m}
+          world={world}
           version={g.version}
           takeDirty={g.takeDirty}
           getSim={g.getSim}
           aims={m.aims}
-          active={active}
+          active={drafting ? (dep.mode === "build" ? deploying : null) : active}
           aim={g.aim}
           onAim={g.setAim}
-          lastShot={m.lastShots[m.turn]}
-          focusX={m.tanks[focusTarget].x}
-          focusKey={`${g.focus.key}:${manual?.n ?? 0}`}
+          lastShot={drafting ? null : m.lastShots[m.turn]}
+          focusX={world.tanks[focusTarget].x}
+          focusKey={`${g.focus.key}:${manual?.n ?? 0}${drafting && dep.mode === "tank" ? `:${dep.draft.x}` : ""}`}
           overview={overview}
           animating={g.phase === "shot"}
           reducedMotion={g.reducedMotion}
@@ -290,7 +430,8 @@ export function BlastRadius() {
           onPan={() => setOverview(false)}
           tool={DEV && devTools ? tool : null}
           onTool={onTool}
-          plan={building && aiming ? g.plan : null}
+          plan={drafting ? dep.plan : building && aiming ? g.plan : null}
+          zone={zone}
           navStart={lookButton(0)}
           navEnd={
             <>
@@ -303,7 +444,64 @@ export function BlastRadius() {
         />
 
         <div className="br__side">
-          {g.phase === "over" ? (
+          {deploying !== null && dep.curtain ? (
+            <div className={`br-over br-curtain fp-enter br-over--p${deploying + 1}`} role="group" aria-label="Round 0: deployment">
+              <p className="br-over__title">Round 0 · {NAMES[deploying]} deploys</p>
+              <p className="fp-result-detail">
+                {NAMES[1 - deploying]}, look away: what {NAMES[deploying]} does stays hidden until you've both deployed.
+              </p>
+              <button type="button" className="fp-btn fp-btn--primary" onClick={dep.begin}>
+                I'm {NAMES[deploying]}: deploy
+              </button>
+            </div>
+          ) : drafting && dep.mode === "build" && depFort ? (
+            <FortPanel
+              player={deploying!}
+              label={`${NAMES[deploying!]}: buy and build before the battle`}
+              shop={shop!}
+              stock={camp!.stock[deploying!]}
+              fort={depFort}
+              disabled={false}
+              onChoose={dep.chooseItem}
+              place={depFort.id === "bunker" ? "On tank" : spotText(Math.round(g.spot - camp!.tanks[deploying!].x))}
+              onPlace={(dx) => g.nudgeSpot(dx)}
+              canAct={depHeld === 0 ? depBuyProblem === null : !!dep.plan?.ok}
+              onAct={depPrimary}
+              mode={
+                <button type="button" className="fp-btn fp-btn--secondary br-mode" aria-pressed="true" onClick={() => dep.setMode("tank")} aria-label="Back to placing your tank and getting ready (B)">
+                  <TankIcon />
+                  <span className="br-ctl__cap">Tank</span>
+                </button>
+              }
+            />
+          ) : drafting ? (
+            <div className={`br-controls br-controls--p${deploying! + 1} br-controls--build br-controls--deploy`} role="group" aria-label={`${NAMES[deploying!]}: deploy`}>
+              <button type="button" className="fp-btn fp-btn--secondary br-mode" aria-pressed="false" onClick={() => dep.setMode("build")} aria-label="Buy and build fortifications (B)">
+                <FortIcon id="build" />
+                <span className="br-ctl__cap">Build</span>
+              </button>
+              <button type="button" className="fp-btn fp-btn--secondary br-undo" disabled={dep.draft.actions.length === 0} onClick={dep.undo} aria-label="Undo the last purchase or build (Z)">
+                Undo
+              </button>
+              <div className="br-ctl br-ctl--place">
+                <HoldButton label="Move your tank left" disabled={!dep.canMove} onStep={() => dep.moveTank(-2)}>
+                  ◀
+                </HoldButton>
+                <span className="br-ctl__value">
+                  <span className="br-ctl__cap" id="br-tank-cap">
+                    Tank
+                  </span>
+                  <output aria-labelledby="br-tank-cap">{!dep.canMove ? "In bunker" : spawnOffset === 0 ? "At spawn" : spotText(spawnOffset)}</output>
+                </span>
+                <HoldButton label="Move your tank right" disabled={!dep.canMove} onStep={() => dep.moveTank(2)}>
+                  ▶
+                </HoldButton>
+              </div>
+              <button type="button" className="fp-btn fp-btn--primary br-fire br-act" disabled={dep.problem !== null} onClick={dep.ready}>
+                Ready
+              </button>
+            </div>
+          ) : g.phase === "over" ? (
             <div className={`br-over fp-enter${winnerClass}`}>
               <p className="br-over__title">{m.winner === "draw" ? "Draw" : `${NAMES[m.winner as 0 | 1]} wins`}</p>
               <p className="fp-result-detail">
@@ -320,69 +518,25 @@ export function BlastRadius() {
               </button>
             </div>
           ) : building && fort ? (
-            <div className={`br-controls br-controls--p${m.turn + 1} br-controls--build`} role="group" aria-label={`${NAMES[m.turn]}: buy and build`}>
-              <div className="fp-seg br-forts" role="group" aria-label="Fortification">
-                {shop!.map((f) => {
-                  const n = m.stock[m.turn][f.id];
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className="fp-seg__btn br-fort"
-                      aria-pressed={g.item === f.id}
-                      disabled={!aiming}
-                      onClick={() => g.chooseItem(f.id)}
-                      aria-label={`${f.name}: ${f.price} gems${n ? `, holding ${n}` : ""}. ${f.blurb}`}
-                      title={`${f.name}: ${f.blurb}`}
-                    >
-                      <FortIcon id={f.id} />
-                      <span className="br-fort__price" aria-hidden="true">
-                        <GemIcon />
-                        {f.price}
-                      </span>
-                      {n > 0 && (
-                        <span className="br-fort__held" aria-hidden="true">
-                          ×{n}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <button type="button" className="fp-btn fp-btn--secondary br-mode" aria-pressed="true" disabled={!aiming} onClick={() => g.setMode("fire")} aria-label="Back to firing (B)">
-                <WeaponIcon id={weapon.id} />
-                <span className="br-ctl__cap">Fire</span>
-              </button>
-              <div className="br-ctl br-ctl--place">
-                <HoldButton label="Move it left" disabled={!aiming || fort.id === "bunker"} onStep={() => g.nudgeSpot(-2)}>
-                  ◀
-                </HoldButton>
-                <span className="br-ctl__value">
-                  <span className="br-ctl__cap" id="br-place-cap">
-                    {fort.name}
-                  </span>
-                  <output aria-labelledby="br-place-cap">{fort.id === "bunker" ? "On tank" : spotText(Math.round(g.spot - m.tanks[m.turn].x))}</output>
-                </span>
-                <HoldButton label="Move it right" disabled={!aiming || fort.id === "bunker"} onStep={() => g.nudgeSpot(2)}>
-                  ▶
-                </HoldButton>
-              </div>
-              <button
-                type="button"
-                className={`fp-btn ${held === 0 ? "fp-btn--secondary br-buy" : "fp-btn--primary br-fire"} br-act`}
-                disabled={!aiming || (held === 0 ? problem !== null : !g.plan?.ok)}
-                onClick={primary}
-              >
-                {held === 0 ? (
-                  <>
-                    Buy <GemIcon />
-                    {fort.price}
-                  </>
-                ) : (
-                  "Build"
-                )}
-              </button>
-            </div>
+            <FortPanel
+              player={m.turn}
+              label={`${NAMES[m.turn]}: buy and build`}
+              shop={shop!}
+              stock={m.stock[m.turn]}
+              fort={fort}
+              disabled={!aiming}
+              onChoose={g.chooseItem}
+              place={fort.id === "bunker" ? "On tank" : spotText(Math.round(g.spot - m.tanks[m.turn].x))}
+              onPlace={(dx) => g.nudgeSpot(dx)}
+              canAct={held === 0 ? problem === null : !!g.plan?.ok}
+              onAct={primary}
+              mode={
+                <button type="button" className="fp-btn fp-btn--secondary br-mode" aria-pressed="true" disabled={!aiming} onClick={() => g.setMode("fire")} aria-label="Back to firing (B)">
+                  <WeaponIcon id={weapon.id} />
+                  <span className="br-ctl__cap">Fire</span>
+                </button>
+              }
+            />
           ) : (
             <div className={`br-controls br-controls--p${m.turn + 1}${arsenal.length > 1 ? " br-controls--arsenal" : ""}${shop ? " br-controls--shop" : ""}`} role="group" aria-label={`${NAMES[m.turn]}: aim and fire`}>
               {shop && (
@@ -453,7 +607,7 @@ export function BlastRadius() {
         </div>
 
         <p className="br__status" role="status">
-          {buildHint ?? g.message}
+          {deployHint ?? buildHint ?? g.message}
         </p>
       </div>
 
