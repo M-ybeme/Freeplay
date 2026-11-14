@@ -16,6 +16,51 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `4fe7a4e` — Blast Radius: premium ammunition and the Heavy Mortar
+
+- Phase 5f-1. Rules 7 (now current) add premium ammunition (`armory.ts`):
+  limited rounds of weapons the basic three can't match, sold in the same
+  shop as fortifications, in round 0 (privately, like everything else
+  drafted there) or between shots (costs gems, never the turn). A player
+  holds at most 2 of each; once revealed, everyone's rounds show beside
+  their gems. The basic weapons stay unlimited, and a premium weapon's
+  direct damage is capped at the Mortar's (tested): it earns its price
+  through the ground, not by hitting harder.
+- The first is the Heavy Mortar (3 gems, provisional): speed 520 (about
+  900 cells' range on the flat, Mortar 1240), wind x1.4, a 60 crater, blast
+  radius 50, damage 20, direct 30. Firing a round uses it up; with the last
+  gone the weapon goes back to the Mortar, so a chosen weapon can always be
+  fired.
+- Measured against the free Mortar, aiming perfectly in calm air: per shot
+  it digs out about twice the gems (3.6 vs 1.7 averaged over every aim;
+  11.9 vs 9.4 at the best aim) but after its 3 gems it nets slightly less
+  on ordinary ground. It pays where a Mortar struggles: a rock vein (all
+  of it in 3 shots vs half), the contested geode (87% in one shot vs 50%),
+  a pocket in one shot (87% vs 72%), rocky ground (3.1x the cells removed,
+  2.5x the rock), and fortifications: a bunker is down to 1% after 3 shots
+  at it (Mortar 49%) with 80 damage to the tank inside (Mortar 32), and
+  its wide blast reaches a tank behind a wall (26 damage over 3 shots vs
+  1). Shorter range means it reaches fewer targets on the far side. Price
+  and damage are left for the balance pass.
+- Saves: a rules 7 history that couldn't have happened (a purchase not
+  allowed, a round fired that was never bought or was the other player's,
+  a build with nothing bought, anything after the match ended) is rejected
+  with an `InvalidSaveError` and the game starts afresh, rather than
+  restoring part-way. Rules 1-6 replay exactly as before (an impossible
+  entry is skipped or ends the replay); their golden fixtures are
+  unchanged and rules 7 has its own.
+- Layout: on 320px phones and short landscape screens (568x320, 640x360)
+  the controls take a third row, so no value or label sits under its 44px
+  arrows any more (up to 17px did, in both Fire and Shop modes; this
+  predated the phase) and Fire/Buy get a full-width row; the field doesn't
+  shrink. Four shop items get their own row in landscape up to 760px tall.
+  The weapon name wraps rather than being cut ("HEAVY M..."), and the round
+  count is a corner badge.
+- Performance: a Heavy Mortar shot simulates in 3.4 ms (Mortar 0.7 ms),
+  28 ms at 6x CPU throttling, but in the game, measured frame by frame at
+  phone sizes, no frame is over 17 ms at 1x or 4x CPU, and the worst at 6x
+  is about 50 ms for both weapons alike. No optimisation was needed.
+
 ## `51ce124` — Blast Radius: round 0, hidden deployment with starting gems
 
 - Phase 5e. Rules 6 (now current) opens every match with round 0. Each
