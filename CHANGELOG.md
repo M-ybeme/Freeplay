@@ -16,6 +16,31 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `c14bf41` — Blast Radius: the Dirt Bomb
+
+- Phase 5f-3. Rules 9 (now current) add the Dirt Bomb, a terrain tool
+  rather than an explosive: 2 gems, held two at a time, speed 650, wind
+  x1, no damage and no crater. Where it lands it raises a soil mound
+  (radius 26, height 16, columns starting at the impact row). Soil only
+  fills air: it never enters a tank's box (2 px pad) or turret disc, never
+  overwrites rock or wall, and shards it covers stay collectible, so it
+  can't make invalid terrain, duplicate gems or trap a tank. Rules 1-8 and
+  their golden replays are unchanged; rules 9 gets its own.
+- Measured as cover: one mound in front is a weaker earthwork than a wall
+  (Mortar damage 26.2 -> 24.4 on flats, 22.2 -> 18.3 rolling; a wall cuts
+  threatening damage 35-50%). Two mounds approach a wall but block some
+  of the owner's own shots; a mid-field mound does nothing. Burying
+  shards denies nothing (16 of 40 gems collected either way).
+- Measured as offence and its limit: plugging an enemy bunker's port
+  chokes their Mortar (7 of 79 damage gets out, 17 self-damage). Plugging
+  your own port twice (12 gems) shrugs off four Mortars but four Spikes
+  kill it as fast as an open bunker (60/20/0), and Breacher or Heavy
+  Mortar then Mortars also work, so it is not cheap invulnerability.
+- Layout: the shop row scrolls sideways where six items don't fit and the
+  chosen item scrolls into view; the round 0 cover card is compact on
+  short screens, fixing a 5e bug where the deploy button sat behind the
+  footer.
+
 ## `7c545f9` — Blast Radius: the Breacher
 
 - Phase 5f-2. Rules 8 (now current) add the Breacher to the armory: 4
