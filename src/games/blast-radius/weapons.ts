@@ -1,3 +1,5 @@
+import type { Mound } from "./mound";
+
 /*
  * What a weapon is: numbers the shot simulation reads. Every projectile
  * flies under the same gravity; weapons differ in how fast they can be
@@ -49,6 +51,11 @@ export interface Weapon {
    * one fragment.
    */
   split?: { count: number; spread: number; fragment: Weapon };
+  /**
+   * Leaves a mound of soil where it lands instead of a crater, and does no
+   * damage at all (see mound.ts). Its crater, blast and damage are zero.
+   */
+  mound?: Mound;
 }
 
 /** Phases 3-5a: the only weapon. */
@@ -164,4 +171,25 @@ export const BREACHER: Weapon = Object.freeze({
   damage: 12,
   directDamage: 12,
   pierce: 1,
+});
+
+/**
+ * The Dirt Bomb: shapes the ground instead of breaking it. Where it lands
+ * it leaves a mound of soil (26 either side, 16 high in the middle, the
+ * earthwork's height) and does no damage, even on a direct hit. For cover
+ * where you can't build, closing a firing lane or a bunker's port, raising
+ * a ridge, or burying revealed gems again. It's only soil: any blast
+ * digs it out. It never buries a tank (mound.ts). Provisional numbers.
+ */
+export const DIRT_BOMB: Weapon = Object.freeze({
+  id: "dirt-bomb",
+  name: "Dirt Bomb",
+  blurb: "Leaves a mound of soil where it lands. No damage.",
+  maxSpeed: 650,
+  windScale: 1,
+  crater: 0,
+  blastRadius: 0,
+  damage: 0,
+  directDamage: 0,
+  mound: Object.freeze({ radius: 26, height: 16 }),
 });

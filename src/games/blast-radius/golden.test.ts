@@ -541,3 +541,52 @@ describe("golden replays: rules 8 (version 2 saves)", () => {
     `);
   });
 });
+
+/** Saves written by rules 9 (Phase 5f-3: the Dirt Bomb). */
+const RULES_9_SAVES: Record<string, string> = {
+  "rolling, dirt bombs against a bunker": JSON.stringify({
+    version: 2,
+    rules: 9,
+    seed: 909,
+    choice: "rolling",
+    log: [
+      { kind: "deploy", player: 0, x: 140, actions: [{ kind: "buy", item: "dirt-bomb" }, { kind: "buy", item: "dirt-bomb" }] },
+      { kind: "deploy", player: 1, x: 1060, actions: [{ kind: "buy", item: "bunker" }, { kind: "build", item: "bunker", x: 1060 }] },
+      ...armed([["dirt-bomb", 42, 82], ["mortar", 140, 70], ["dirt-bomb", 60, 60], ["spike", 138, 76], ["mortar", 41, 84], ["scatter", 135, 66]]),
+    ],
+  }),
+};
+
+describe("golden replays: rules 9 (version 2 saves)", () => {
+  it("rolling, dirt bombs against a bunker", () => {
+    const m = replay(RULES_9_SAVES["rolling, dirt bombs against a bunker"]);
+    expect(m.turnNumber).toBe(6);
+    expect(m).toMatchInlineSnapshot(`
+      {
+        "ammo": [
+          {
+            "dirt-bomb": 0,
+          },
+          {},
+        ],
+        "cells": "9cba4d05",
+        "gems": "d020c34b",
+        "health": [
+          100,
+          100,
+        ],
+        "purse": [
+          4,
+          2,
+        ],
+        "spent": [
+          4,
+          8,
+        ],
+        "state": "1680d312",
+        "stock": "7017207d",
+        "turnNumber": 6,
+      }
+    `);
+  });
+});

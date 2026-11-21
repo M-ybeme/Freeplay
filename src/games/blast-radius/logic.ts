@@ -496,7 +496,9 @@ export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
     if (d.fall) parts.push(`${d.fall} from the fall`);
     if (parts.length) hits.push(`${who(t.id)}: ${parts.join(", ")}`);
   }
-  if (explode && hits.length === 0) out.push(shooter === null ? "No damage." : "Missed.");
+  const mound = sim.events.find((e) => e.kind === "mound");
+  if (mound) out.push(mound.cells > 0 ? "The Dirt Bomb raised a mound of soil." : "The soil found nowhere to settle.");
+  else if (explode && hits.length === 0) out.push(shooter === null ? "No damage." : "Missed.");
   if (hits.length) out.push(`${hits.join(". ")}.`);
   if (sim.events.some((e) => e.kind === "collapse")) out.push("Ground with nothing under it crumbles away.");
   const destroyed = sim.events.filter((e) => e.kind === "destroyed").map((e) => NAMES[(e as { id: PlayerId }).id]);

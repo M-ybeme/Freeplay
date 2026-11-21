@@ -342,7 +342,7 @@ describe("rules and saves", () => {
 
   it("rejects unknown rules and edits with unknown materials", () => {
     expect(isSavedMatch({ version: 2, seed: 1, choice: "random", log: [] })).toBe(false);
-    expect(isSavedMatch({ version: 2, rules: 9, seed: 1, choice: "random", log: [] })).toBe(false);
+    expect(isSavedMatch({ version: 2, rules: 10, seed: 1, choice: "random", log: [] })).toBe(false);
     expect(isSavedMatch({ version: 2, rules: 2, seed: 1, choice: "random", log: [{ kind: "edit", edit: { kind: "dirt", x: 1, y: 1, r: 5, material: 7 } }] })).toBe(false);
     expect(isSavedMatch({ version: 2, rules: 2, seed: 1, choice: "random", log: [{ kind: "edit", edit: { kind: "dirt", x: 1, y: 1, r: 5, material: REINFORCED } }] })).toBe(true);
   });

@@ -104,6 +104,8 @@ interface Flash {
   y: number;
   r: number;
   start: number;
+  /** A puff of thrown soil (a Dirt Bomb landing) rather than a blast. */
+  dust?: boolean;
 }
 
 interface Floater {
@@ -432,7 +434,8 @@ export function Battlefield(props: Props) {
       }
       if (sim) {
         for (const e of sim.events.slice(seen.current.count)) {
-          if (e.kind === "explode") flashes.current.push({ x: e.x, y: e.y, r: e.radius, start: now });
+          if (e.kind === "explode" && e.radius > 0) flashes.current.push({ x: e.x, y: e.y, r: e.radius, start: now });
+          if (e.kind === "mound") flashes.current.push({ x: e.x, y: e.y, r: 14, start: now, dust: true });
           if (e.kind === "split") flashes.current.push({ x: e.x, y: e.y, r: 7, start: now });
           if (e.kind === "damage") floaters.current.push({ id: e.id, text: `−${e.amount}`, start: now, cause: e.cause });
         }
@@ -649,9 +652,15 @@ export function Battlefield(props: Props) {
         const c0 = toScreen(next, f.x, f.y);
         const r = f.r * s * (p.reducedMotion ? 1 : 0.55 + 0.6 * k);
         const g = ctx.createRadialGradient(c0.x, c0.y, 0, c0.x, c0.y, Math.max(1, r));
-        g.addColorStop(0, `rgba(255, 246, 224, ${0.95 * (1 - k)})`);
-        g.addColorStop(0.45, `rgba(255, 138, 0, ${0.75 * (1 - k)})`);
-        g.addColorStop(1, "rgba(255, 43, 214, 0)");
+        if (f.dust) {
+          g.addColorStop(0, `rgba(226, 196, 150, ${0.85 * (1 - k)})`);
+          g.addColorStop(0.5, `rgba(150, 110, 70, ${0.6 * (1 - k)})`);
+          g.addColorStop(1, "rgba(90, 64, 40, 0)");
+        } else {
+          g.addColorStop(0, `rgba(255, 246, 224, ${0.95 * (1 - k)})`);
+          g.addColorStop(0.45, `rgba(255, 138, 0, ${0.75 * (1 - k)})`);
+          g.addColorStop(1, "rgba(255, 43, 214, 0)");
+        }
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(c0.x, c0.y, Math.max(1, r), 0, Math.PI * 2);

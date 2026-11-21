@@ -109,6 +109,11 @@ function WeaponIcon({ id }: { id: string }) {
           <path d="M10 1 15 7v10H5V7Z" />
           <rect x="3.5" y="11" width="13" height="2.2" fill="var(--br-icon-cut, #000)" opacity="0.45" />
         </g>
+      ) : id === "dirt-bomb" ? (
+        <g fill="currentColor">
+          <path d="M1 18c2-6 5-9 9-9s7 3 9 9Z" />
+          <circle cx="10" cy="4.5" r="3" />
+        </g>
       ) : id === "heavy-mortar" ? (
         <g fill="currentColor">
           <circle cx="10" cy="11" r="8.5" />
@@ -191,7 +196,13 @@ function FortPanel(p: {
               className="fp-seg__btn br-fort"
               aria-pressed={p.fort.id === f.id}
               disabled={p.disabled}
-              onClick={() => p.onChoose(f.id)}
+              // On a narrow screen the row scrolls: an item tapped or tabbed to comes fully into view (the browser only
+              // scrolls to one that's entirely hidden).
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
+              onClick={(e) => {
+                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                p.onChoose(f.id);
+              }}
               aria-label={`${f.name}${f.kind === "ammo" ? " round" : ""}: ${f.price} gems${n ? `, holding ${n}` : ""}. ${f.blurb}`}
               title={`${f.name}: ${f.blurb}`}
             >

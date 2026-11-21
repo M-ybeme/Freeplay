@@ -1361,3 +1361,84 @@
     row-gap: 0.2rem;
   }
 }
+
+/*
+ * Six or more things for sale (rules 9+) don't fit one row of 44px items
+ * on a phone, and there's no height for a second row without shrinking the
+ * field. So where they don't fit, the row scrolls sideways, an item at a
+ * time, with the next one showing at the edge; where they fit it fills
+ * the row as before. Every item stays 44px wide. Last in the file so it
+ * wins over the packing rules above.
+ */
+.br-controls--wide-shop .br-forts {
+  /* From the start, not centred: centred content that overflows spills off the left edge where it can't be scrolled to. */
+  justify-content: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.br-controls--wide-shop .br-forts::-webkit-scrollbar {
+  display: none;
+}
+
+.br-controls--wide-shop .br-fort {
+  flex: 1 0 44px;
+  min-width: 44px;
+  scroll-snap-align: start;
+}
+
+/* The row clips anything outside it, so the focus ring goes inside the item. */
+.br-controls--wide-shop .br-fort:focus-visible {
+  outline-offset: -3px;
+}
+
+/*
+ * Round 0's cover between players on short screens (a small phone on its
+ * side, or a 320x568 phone upright): a compact card, so the "I'm Player
+ * 1: deploy" button is in view, not behind the footer.
+ */
+@media (orientation: landscape) and (max-height: 370px) {
+  .br-curtain {
+    gap: 0.25rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .br-curtain .br-over__title {
+    font-size: 0.85rem;
+  }
+
+  .br-curtain .fp-result-detail {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  /* One line, so it's a 44px button rather than a 70px one. */
+  .br-curtain .fp-btn {
+    padding: 0.4rem 0.75rem;
+    font-size: 0.8rem;
+  }
+}
+
+@container screen (max-aspect-ratio: 1/1) and (max-height: 500px) {
+  .br-curtain {
+    gap: 0.25rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .br-curtain .br-over__title {
+    font-size: 0.85rem;
+  }
+
+  .br-curtain .fp-result-detail {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  /* One line, so it's a 44px button rather than a 70px one. */
+  .br-curtain .fp-btn {
+    padding: 0.4rem 0.75rem;
+    font-size: 0.8rem;
+  }
+}

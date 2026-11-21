@@ -3,11 +3,11 @@ import { holdingText, shopItems } from "./armory";
 import { heldIn } from "./deploy";
 import { gemLedger } from "./gems";
 import { InvalidSaveError, buy, buyProblem, chooseWeapon, commitDeployment, draftDeployment, finishTurn, fire, grant, isSavedMatch, newMatch, restore, saveOf, weaponProblem, type Match } from "./logic";
-import { CURRENT_RULES, RULES_5, RULES_6, RULES_7, RULES_8, weaponIn } from "./rules";
+import { CURRENT_RULES, RULES_5, RULES_6, RULES_7, RULES_8, RULES_9, weaponIn } from "./rules";
 import { runShot, startShot } from "./shot";
 import { placeTank } from "./tanks";
 import { AIR, REINFORCED, ROCK, SOIL, createTerrain } from "./terrain";
-import { BREACHER, HEAVY_MORTAR, MORTAR, SPIKE } from "./weapons";
+import { BREACHER, DIRT_BOMB, HEAVY_MORTAR, MORTAR, SPIKE } from "./weapons";
 
 const HM = "heavy-mortar" as const;
 const PRICE = RULES_7.armory![0].price;
@@ -297,8 +297,7 @@ function battle8(gems = 30): Match {
 }
 
 describe("the Breacher (rules 8)", () => {
-  it("is what new matches use: rules 7 plus the Breacher, 4 gems, held two at a time", () => {
-    expect(CURRENT_RULES).toBe(RULES_8);
+  it("is rules 7 plus the Breacher, 4 gems, held two at a time", () => {
     expect(shopItems(RULES_8).map((i) => i.id)).toEqual(["earthwork", "wall", "bunker", HM, BR]);
     expect(RULES_8.armory![1]).toMatchObject({ id: BR, price: 4, hold: 2, weapon: BREACHER });
     expect(RULES_8.armory![0]).toBe(RULES_7.armory![0]); // the Heavy Mortar unchanged
@@ -402,5 +401,92 @@ describe("the Breacher (rules 8)", () => {
     expect(() => restore(bad)).toThrow(InvalidSaveError);
     const overHold = { ...save, log: [...save.log.slice(0, 2), { kind: "buy", item: BR }, { kind: "buy", item: BR }] };
     expect(() => restore(overHold)).toThrow(/hold 2 at a time/);
+  });
+});
+
+/* ---------- Rules 9 (Phase 5f-3): the Dirt Bomb ---------- */
+
+const DB = "dirt-bomb" as const;
+
+describe("the Dirt Bomb (rules 9)", () => {
+  it("is what new matches use: rules 8 plus the Dirt Bomb, 2 gems, held two at a time", () => {
+    expect(CURRENT_RULES).toBe(RULES_9);
+    expect(shopItems(RULES_9).map((i) => i.id)).toEqual(["earthwork", "wall", "bunker", HM, BR, DB]);
+    expect(RULES_9.armory![2]).toMatchObject({ id: DB, price: 2, hold: 2, weapon: DIRT_BOMB });
+    expect(RULES_9.armory!.slice(0, 2)).toEqual(RULES_8.armory); // the Heavy Mortar and Breacher unchanged
+    expect(RULES_9.arsenal).toBe(RULES_8.arsenal);
+    expect(RULES_9.shop).toBe(RULES_8.shop);
+    expect(weaponIn(RULES_9, DB)).toBe(DIRT_BOMB);
+  });
+
+  it("leaves rules 8 exactly as it was", () => {
+    expect(RULES_8.armory!.map((a) => a.id)).toEqual([HM, BR]);
+    expect(weaponIn(RULES_8, DB)).toBeUndefined();
+    const deploys = [
+      { kind: "deploy", player: 0, x: 200, actions: [] },
+      { kind: "deploy", player: 1, x: 1000, actions: [] },
+    ];
+    expect(isSavedMatch({ version: 2, rules: 8, seed: 1, choice: "flats", log: [...deploys, { kind: "buy", item: DB }] })).toBe(false);
+    expect(isSavedMatch({ version: 2, rules: 8, seed: 1, choice: "flats", log: [...deploys, { kind: "shot", angle: 45, power: 50, weapon: DB }] })).toBe(false);
+    expect(isSavedMatch({ version: 2, rules: 9, seed: 1, choice: "flats", log: [...deploys, { kind: "buy", item: DB }] })).toBe(true);
+  });
+
+  it("is bought, held and fired like any round, and its shot never hurts anyone", () => {
+    const m = newMatch(5, "flats", RULES_9);
+    commitDeployment(m, { x: m.tanks[0].x, actions: [] });
+    commitDeployment(m, { x: m.tanks[1].x, actions: [] });
+    grant(m, 0, 10);
+    expect(buy(m, DB)).toBe(true);
+    expect(buy(m, DB)).toBe(true);
+    expect(buyProblem(m, DB)).toBe("You can hold 2 at a time: fire one first.");
+    expect(m.turn).toBe(0);
+    const cells = m.terrain.cells.slice();
+    const health = m.tanks.map((t) => t.health);
+    // Aimed at the other tank: a direct hit or near it, nobody is hurt and only soil is added.
+    const sim = runShot(fire(m, { angle: 45, power: 70 }, DB));
+    finishTurn(m, sim);
+    expect(sim.events.some((e) => e.kind === "damage")).toBe(false);
+    expect(m.tanks.map((t) => t.health)).toEqual(health);
+    let added = 0;
+    for (let i = 0; i < cells.length; i++) if (cells[i] !== m.terrain.cells[i]) {
+      expect(cells[i]).toBe(0);
+      added++;
+    }
+    expect(added).toBeGreaterThan(100);
+    expect(m.ammo[0][DB]).toBe(1);
+    expect(m.log.at(-1)).toMatchObject({ kind: "shot", weapon: DB });
+    expect(reconciles(m)).toBe(true);
+  });
+
+  it("can be bought in round 0 with an earthwork on 8 gems, privately", () => {
+    const m = newMatch(9, "flats", RULES_9);
+    const x = m.tanks[0].x;
+    const orders = { x, actions: [{ kind: "buy" as const, item: "earthwork" as const }, { kind: "build" as const, item: "earthwork" as const, x: x + 44 }, { kind: "buy" as const, item: DB }, { kind: "buy" as const, item: DB }] };
+    expect(commitDeployment(m, orders)).toBeNull();
+    expect(m.ammo[0]).toEqual({});
+    expect(commitDeployment(m, { x: m.tanks[1].x, actions: [] })).toBeNull();
+    expect(m.ammo[0]).toEqual({ [DB]: 2 });
+    expect(m.purse[0]).toBe(8 - 2 - 2 * 2);
+  });
+
+  it("replays exactly, and a Dirt Bomb never bought rejects the save", () => {
+    const m = newMatch(11, "rolling", RULES_9);
+    commitDeployment(m, { x: m.tanks[0].x, actions: [{ kind: "buy", item: DB }, { kind: "buy", item: DB }] });
+    commitDeployment(m, { x: m.tanks[1].x, actions: [{ kind: "buy", item: DB }] });
+    finishTurn(m, runShot(fire(m, { angle: 60, power: 70 }, DB)));
+    finishTurn(m, runShot(fire(m, { angle: 120, power: 70 }, DB)));
+    finishTurn(m, runShot(fire(m, { angle: 58, power: 72 }, "mortar")));
+    finishTurn(m, runShot(fire(m, { angle: 118, power: 74 }, "mortar")));
+    finishTurn(m, runShot(fire(m, { angle: 62, power: 69 }, DB)));
+    const save = JSON.parse(JSON.stringify(saveOf(m)));
+    expect(isSavedMatch(save)).toBe(true);
+    const r = restore(save);
+    expect(r.terrain.cells).toEqual(m.terrain.cells);
+    expect(r.tanks).toEqual(m.tanks);
+    expect(r.gems).toEqual(m.gems);
+    expect(r.ammo).toEqual(m.ammo);
+    expect(r.ammo[0][DB]).toBe(0);
+    const bad = { ...save, log: [...save.log, { kind: "shot", angle: 120, power: 70, weapon: DB }] }; // P2 has none left
+    expect(() => restore(bad)).toThrow(InvalidSaveError);
   });
 });

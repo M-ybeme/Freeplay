@@ -1,3 +1,4 @@
+import { raiseMound } from "./mound";
 import { CLASSIC_RULES, type Rules } from "./rules";
 import { DT, checkSupport, distanceToTank, muzzle, nearestPointOnTank, stepTanks, tankContains, type PlayerId, type Tank } from "./tanks";
 import { AIR, carveBlast, carveCapsule, carveCircle, cellAt, collapseLoose, coverBetween, isSolid, unionRect, type Rect, type Terrain } from "./terrain";
@@ -68,6 +69,8 @@ export type ShotEvent =
   | { t: number; kind: "land"; id: PlayerId; distance: number }
   | { t: number; kind: "leave"; x: number; y: number }
   | { t: number; kind: "fizzle" }
+  /** A Dirt Bomb's mound (rules 9+): how many cells of soil it laid, and where it landed. */
+  | { t: number; kind: "mound"; x: number; y: number; cells: number }
   /** Ground cut off from the floor crumbled away (rules 5+): how many cells, and roughly where. */
   | { t: number; kind: "collapse"; cells: number; x: number; y: number }
   | { t: number; kind: "destroyed"; id: PlayerId };
@@ -198,7 +201,12 @@ function felt(resist: readonly number[], pierce = 0): readonly number[] {
 function explode(sim: ShotSim, x: number, y: number, direct: PlayerId | null, w: Weapon = sim.weapon, frag?: number): void {
   const blast = sim.rules.blast;
   sim.events.push(frag === undefined ? { t: sim.time, kind: "explode", x, y, radius: w.crater, direct } : { t: sim.time, kind: "explode", x, y, radius: w.crater, direct, frag });
-  if (!blast) {
+  if (w.mound) {
+    // No blast at all: no damage, nothing cut, so nothing can crumble. Soil only fills open air (mound.ts).
+    const raised = raiseMound(sim.terrain, sim.tanks, x, y, w.mound);
+    sim.dirty = unionRect(sim.dirty, raised.changed);
+    sim.events.push({ t: sim.time, kind: "mound", x, y, cells: raised.cells });
+  } else if (!blast) {
     // Classic rules: round crater, no cover (frozen; see rules.ts).
     sim.dirty = unionRect(sim.dirty, carveCircle(sim.terrain, x, y, w.crater));
     for (const tank of sim.tanks) {
