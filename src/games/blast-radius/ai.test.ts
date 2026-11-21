@@ -208,7 +208,7 @@ describe("plans", () => {
 
   it("fall back on a plain shot with the first basic weapon when the search finds nothing", () => {
     const m = deployed(6, "rolling");
-    const plan = planTurn(observe(m, 0), { ...profile(5), tries: 0 }, 1);
+    const plan = planTurn(observe(m, 0), { ...profile(5), tries: 0, targetTries: 0 }, 1);
     expect(plan.fallback).toBe(true);
     expect(plan.action).toEqual({ kind: "shot", weapon: m.rules.arsenal[0].id, aim: fallbackAim(observe(m, 0)) });
     const { sim, refused } = executePlan(m, plan);
@@ -222,7 +222,8 @@ describe("plans", () => {
     let spikeLess = 0;
     for (const seed of [21, 22, 23, 24, 25, 26]) {
       const obs = observe(deployed(seed, "flats"), 0);
-      const shaky = planTurn(obs, profile(4), 3).candidates.filter((c) => c.outcome && c.outcome.dealt > 0);
+      // Enough whole shots that both weapons get played out (the property is the estimate, not the budget).
+      const shaky = planTurn(obs, { ...profile(4), fullShots: 20 }, 3).candidates.filter((c) => c.outcome && c.outcome.dealt > 0);
       const rel = (w: string) => Math.max(0, ...shaky.filter((c) => c.weapon === w).map((c) => c.reliability));
       if (rel("spike") < rel("mortar")) spikeLess += 1;
       const steady = planTurn(obs, { ...profile(10), angleNoise: 0, powerNoise: 0, windError: 0 }, 3);

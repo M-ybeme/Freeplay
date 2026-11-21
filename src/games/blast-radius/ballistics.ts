@@ -27,7 +27,7 @@ const ANGLE_MARGIN = 3;
 /** Grid points used as starting points must be at least this far apart in angle. */
 const ARC_GAP = 12;
 /** A search yields to its caller after this many tries, so a slow phone keeps drawing. */
-export const TRIES_PER_YIELD = 12;
+export const TRIES_PER_YIELD = 6;
 
 /** Where a shell from `shooter` first touches something, or null if it never came down. */
 export function traceShot(terrain: Terrain, tanks: readonly Tank[], shooter: PlayerId, aim: Aim, weapon: Weapon, wind: number): Impact | null {
@@ -72,7 +72,20 @@ export interface SolveRequest {
   arcs: number;
   /** Which way to shoot: towards the enemy unless given. */
   side?: 1 | -1;
+  /**
+   * Tries already flown on this same ground with this weapon and wind,
+   * shared between searches for different targets (Phase 6b): only new
+   * tries count against the budget. Filled in as the search goes.
+   */
+  cache?: TraceCache;
+  /** Tries for the coarse grid (default 55% of the budget). Searches sharing a cache should share this too, so their grids coincide. */
+  grid?: number;
+  /** Start the pattern search from these aims instead of a grid (a follow-up search from aims that worked before). */
+  starts?: readonly Aim[];
 }
+
+/** Where each aim tried so far came down, by aim. */
+export type TraceCache = Map<number, Impact | null>;
 
 const key = (a: Aim) => a.angle * 1000 + a.power;
 
@@ -81,6 +94,7 @@ export function* solveSteps(req: SolveRequest): Generator<void, SolveResult> {
   const side = req.side ?? enemySide(req.tanks, req.shooter);
   const [lo, hi] = side === 1 ? [ANGLE_MARGIN, 90 - ANGLE_MARGIN] : [90 + ANGLE_MARGIN, 180 - ANGLE_MARGIN];
   const seen = new Map<number, Solution>();
+  const cache = req.cache;
   let tries = 0;
   let sinceYield = 0;
   // Flies one aim (or recalls it); null once the budget is spent.
@@ -88,9 +102,16 @@ export function* solveSteps(req: SolveRequest): Generator<void, SolveResult> {
     const a: Aim = { angle: Math.max(lo, Math.min(hi, Math.round(aim.angle))), power: Math.max(MIN_SOLVE_POWER, Math.min(100, Math.round(aim.power))) };
     const known = seen.get(key(a));
     if (known) return known;
+    if (cache?.has(key(a))) {
+      const impact = cache.get(key(a))!;
+      const s: Solution = { aim: a, cost: req.objective(impact), impact };
+      seen.set(key(a), s);
+      return s;
+    }
     if (tries >= req.budget) return null;
     tries += 1;
     const impact = traceShot(req.terrain, req.tanks, req.shooter, a, req.weapon, req.wind);
+    cache?.set(key(a), impact);
     const s: Solution = { aim: a, cost: req.objective(impact), impact };
     seen.set(key(a), s);
     if (++sinceYield >= TRIES_PER_YIELD) {
@@ -101,26 +122,35 @@ export function* solveSteps(req: SolveRequest): Generator<void, SolveResult> {
   };
 
   // The grid: about 55% of the budget, a little more angles than powers.
-  const coarse = Math.max(4, Math.floor(req.budget * 0.55));
+  const coarse = Math.max(4, Math.floor(req.grid ?? req.budget * 0.55));
   const nA = Math.max(2, Math.round(Math.sqrt(coarse * 1.5)));
   const nP = Math.max(2, Math.floor(coarse / nA));
   const angleStep = (hi - lo) / (nA - 1);
   const powerStep = (100 - MIN_SOLVE_POWER) / (nP - 1);
-  const grid: Solution[] = [];
-  for (let i = 0; i < nA; i++) {
-    for (let j = 0; j < nP; j++) {
-      const s = yield* tryAim({ angle: lo + i * angleStep, power: MIN_SOLVE_POWER + j * powerStep });
-      if (s) grid.push(s);
-    }
-  }
-  if (grid.length === 0) return { solutions: [], tries };
-
-  // Starting points: the best grid points, each a different arc.
-  const ranked = grid.slice().sort((a, b) => a.cost - b.cost || a.aim.angle - b.aim.angle || a.aim.power - b.aim.power);
   const starts: Solution[] = [];
-  for (const s of ranked) {
-    if (starts.length >= req.arcs) break;
-    if (starts.every((o) => Math.abs(o.aim.angle - s.aim.angle) >= ARC_GAP)) starts.push(s);
+  if (req.starts) {
+    // From given aims: no grid.
+    for (const aim of req.starts) {
+      const s = yield* tryAim(aim);
+      if (s && starts.length < Math.max(1, req.arcs)) starts.push(s);
+    }
+    if (starts.length === 0) return { solutions: [], tries };
+  } else {
+    const grid: Solution[] = [];
+    for (let i = 0; i < nA; i++) {
+      for (let j = 0; j < nP; j++) {
+        const s = yield* tryAim({ angle: lo + i * angleStep, power: MIN_SOLVE_POWER + j * powerStep });
+        if (s) grid.push(s);
+      }
+    }
+    if (grid.length === 0) return { solutions: [], tries };
+
+    // Starting points: the best grid points, each a different arc.
+    const ranked = grid.slice().sort((a, b) => a.cost - b.cost || a.aim.angle - b.aim.angle || a.aim.power - b.aim.power);
+    for (const s of ranked) {
+      if (starts.length >= req.arcs) break;
+      if (starts.every((o) => Math.abs(o.aim.angle - s.aim.angle) >= ARC_GAP)) starts.push(s);
+    }
   }
 
   // Pattern search from each, sharing what's left of the budget.
@@ -129,8 +159,8 @@ export function* solveSteps(req: SolveRequest): Generator<void, SolveResult> {
     const share = Math.floor((req.budget - tries) / (starts.length - k));
     const stop = tries + share;
     let best = starts[k];
-    let sa = Math.max(1, Math.round(angleStep / 2));
-    let sp = Math.max(1, Math.round(powerStep / 2));
+    let sa = req.starts ? 2 : Math.max(1, Math.round(angleStep / 2));
+    let sp = req.starts ? 2 : Math.max(1, Math.round(powerStep / 2));
     while (best.cost > 0 && tries < stop) {
       let moved = false;
       for (const [da, dp] of [

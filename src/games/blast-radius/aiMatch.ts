@@ -1,4 +1,4 @@
-import { planTurn, profile, simpleDeployment, type Level, type Profile, type TurnPlan } from "./ai";
+import { planTurn, profile, profile6a, simpleDeployment, type Level, type Profile, type TurnPlan } from "./ai";
 import type { DeployOrders } from "./deploy";
 import { buy, buyProblem, commitDeployment, deployer, finishTurn, fire, newMatch, weaponProblem, type Match, type MatchSetup, type PresetChoice } from "./logic";
 import { observe, type Observation } from "./observe";
@@ -27,6 +27,11 @@ export interface Bot {
 export function aiBot(level: Level, override: Partial<Profile> = {}, name = `Level ${level}`): Bot {
   const prof = { ...profile(level), ...override };
   return { name, deploy: (obs) => simpleDeployment(obs), turn: (obs, seed) => planTurn(obs, prof, seed) };
+}
+
+/** The Phase 6a computer player at a level (no tactics), for comparing against. */
+export function aiBot6a(level: Level, override: Partial<Profile> = {}): Bot {
+  return aiBot(level, { ...profile6a(level), ...override }, `6a L${level}`);
 }
 
 export interface Executed {

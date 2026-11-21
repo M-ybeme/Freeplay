@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
-import { LEVELS, planTurn, profile, simpleDeployment, type Level, type Profile } from "./ai";
-import { aiBot, executePlan, playMatch, type Bot, type MatchResult } from "./aiMatch";
+import { LEVELS, planTurn, profile, profile6a, simpleDeployment, type Level, type Profile } from "./ai";
+import { aiBot, aiBot6a, executePlan, playMatch, type Bot, type MatchResult, type TurnRecord } from "./aiMatch";
+import { SCENARIOS as TACTICS, exchange, fireOn, twoTurns } from "./aiScenarios";
 import { BRAWLER, IDLE, RANDOM, TURTLE } from "./baselines";
 import { applyEdit, commitDeployment, finishEdit, finishTurn, newMatch, restore, saveOf, type Match } from "./logic";
 import { observe } from "./observe";
@@ -9,7 +10,7 @@ import { runShot, damageTaken } from "./shot";
 import { PRESETS, REINFORCED, type Preset } from "./terrain";
 
 /*
- * Measurements of the computer player for review (Phase 6a). Slow (several
+ * Measurements of the computer player for review (Phases 6a and 6b). Slow (several
  * minutes), so it only runs when asked:
  *
  *   VITE_AI_REPORT=1 npx vitest run src/games/blast-radius/ai-report.test.ts --reporter=verbose --silent=false
@@ -239,4 +240,131 @@ describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6a report", () => {
     );
     out("Whole matches (6 maps x 3 seeds x both seats; wins-losses-draws)", rows);
   }, 3_600_000);
+});
+
+
+const STEADY = { windError: 0, angleNoise: 0, powerNoise: 0, pickNoise: 0 };
+const TACTIC_SEEDS = Array.from({ length: 24 }, (_, i) => 200 + i);
+
+interface Seat {
+  turns: TurnRecord[];
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
+/** Matches of a against b over 6 maps x 3 seeds x both seats, with a's turns kept. */
+function seat(a: Bot, b: Bot): Seat {
+  const s: Seat = { turns: [], wins: 0, losses: 0, draws: 0 };
+  for (const preset of PRESETS) {
+    for (const [i, seed] of SEEDS.slice(0, 3).entries()) {
+      for (const flip of [false, true]) {
+        const r = playMatch({ seed, preset, bots: flip ? [b, a] : [a, b], botSeed: i * 2 + (flip ? 1 : 0) });
+        const ia = flip ? 1 : 0;
+        if (r.match.winner === "draw") s.draws += 1;
+        else if (r.match.winner === ia) s.wins += 1;
+        else s.losses += 1;
+        s.turns.push(...r.turns.filter((t) => t.player === ia));
+      }
+    }
+  }
+  return s;
+}
+
+function seatRow(label: string, s: Seat): string {
+  const t = s.turns;
+  const tac = t.filter((x) => x.plan.tactical);
+  const direct = t.filter((x) => !x.plan.tactical);
+  const changed = t.filter((x) => x.plan.changed);
+  const ms = (xs: TurnRecord[]) => (xs.length ? `${f1(avg(xs.map((x) => x.ms)))} (max ${f1(Math.max(...xs.map((x) => x.ms)))})` : "-");
+  const exp = (xs: TurnRecord[]) => (xs.length ? `${f1(avg(xs.map((x) => x.plan.expected?.dealt ?? 0)))}/${f1(avg(xs.map((x) => x.dealt)))}` : "-");
+  return [
+    label.padEnd(22),
+    `${s.wins}-${s.losses}-${s.draws}`.padEnd(8),
+    `dmg/turn ${f1(avg(t.map((x) => x.dealt))).padStart(4)}`,
+    `tactical ${pct(tac.length, t.length).padStart(4)}`,
+    `changed ${changed.length}/${tac.length}`,
+    `plan ms direct ${ms(direct)} tactical ${ms(tac)}`,
+    `expected/real dmg direct ${exp(direct)} tactical ${exp(tac)} changed ${exp(changed)}`,
+  ].join("  ");
+}
+
+describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6b report", () => {
+  it("tactical scenarios, paired against 6a", () => {
+    const rows: string[] = [];
+    const worse: string[] = [];
+    for (const level of [5, 10] as Level[]) {
+      const profs: [string, Profile][] = [
+        ["6a", profile6a(level)],
+        ["6b", profile(level)],
+        ["always tactical", { ...profile(level), gate: false }],
+      ];
+      if (level === 10) profs.push(["6a steady", { ...profile6a(10), ...STEADY }], ["6b steady", { ...profile(10), ...STEADY }]);
+      for (const sc of TACTICS) {
+        const cells: string[] = [];
+        const nets: number[] = [];
+        for (const [name, prof] of profs) {
+          let ok = 0;
+          let tac = 0;
+          let changed = 0;
+          let now = 0;
+          let quiet = 0;
+          let net = 0;
+          let expected = 0;
+          const ms: number[] = [];
+          for (const seed of TACTIC_SEEDS) {
+            const t0 = performance.now();
+            const plan = planTurn(observe(sc.make(seed), 0), prof, seed);
+            ms.push(performance.now() - t0);
+            if (plan.tactical) tac += 1;
+            if (plan.changed) changed += 1;
+            expected += plan.expected?.dealt ?? 0;
+            if (sc.correct(plan, sc.make(seed), prof)) ok += 1;
+            now += fireOn(sc.make(seed), plan).dealt;
+            quiet += twoTurns(sc.make(seed), plan, prof, seed);
+            net += exchange(sc.make(seed), plan, prof, BRAWLER, seed).net;
+          }
+          nets.push(net);
+          const n = TACTIC_SEEDS.length;
+          cells.push(`${name}: ok ${ok} tac ${tac} chg ${changed} exp/real ${f1(expected / n)}/${f1(now / n)} quiet2 ${f1(quiet / n)} net ${f1(net / n)} ${f1(avg(ms))}ms`);
+        }
+        rows.push(`L${level} ${sc.id.padEnd(9)} ${cells.join(" | ")}`);
+        if (nets[1] < nets[0]) worse.push(`L${level} ${sc.id}: net ${f1(nets[1] / TACTIC_SEEDS.length)} v 6a ${f1(nets[0] / TACTIC_SEEDS.length)} per position`);
+      }
+    }
+    out("One turn in each position (24 seeds, paired; per position: correct answers, tactical turns, shots changed by tactics, expected/real damage now, two quiet turns, net over two turns with the Brawler replying, planning time)", rows);
+    out("Positions where 6b's net is below 6a's", worse.length ? worse : ["none"]);
+  }, 3_600_000);
+
+  it("baselines and head to head, with the tactical path's share and cost", () => {
+    const rows: string[] = [];
+    for (const base of [TURTLE, BRAWLER]) {
+      for (const level of [5, 10] as Level[]) {
+        rows.push(seatRow(`6a L${level} v ${base.name}`, seat(aiBot6a(level), base)));
+        rows.push(seatRow(`6b L${level} v ${base.name}`, seat(aiBot(level), base)));
+      }
+      rows.push(seatRow(`6a L10 steady v ${base.name}`, seat(aiBot6a(10, STEADY), base)));
+      rows.push(seatRow(`6b L10 steady v ${base.name}`, seat(aiBot(10, STEADY), base)));
+    }
+    rows.push(seatRow("6b L10 v 6a L10", seat(aiBot(10), aiBot6a(10))));
+    rows.push(seatRow("6b L5 v 6a L5", seat(aiBot(5), aiBot6a(5))));
+    out("Whole matches, identical seeds (6 maps x 3 seeds x both seats; wins-losses-draws; expected/real damage per turn)", rows);
+  }, 3_600_000);
+
+  it("a match, turn by turn", () => {
+    const r = playMatch({ seed: 303, preset: "rolling", bots: [aiBot(10), TURTLE], botSeed: 3 });
+    const lost = [0, 0];
+    const rows = r.turns.map((t) => {
+      lost[t.player === 0 ? 1 : 0] += t.dealt;
+      lost[t.player] += t.taken;
+      const who = t.player === 0 ? "L10   " : "Turtle";
+      const p = t.plan;
+      const c = p.candidates.find((x) => x.aim === p.intended && x.weapon === p.action.weapon);
+      const why = p.tactical ? ` [tactical: ${p.reasons!.join(", ")}${p.changed ? "; changed the shot" : ""}]` : "";
+      const plan = t.player === 0 ? `${p.action.weapon}/${p.target ?? "-"} expects ${p.expected?.dealt ?? 0}${c?.followUp != null ? ` then ${c.followUp}` : ""}${why}` : p.action.weapon;
+      return `T${String(t.turnNumber).padStart(2)} ${who} wind ${String(t.wind).padStart(3)}  ${plan.padEnd(60)} dealt ${t.dealt} took ${t.taken}  damage so far L10 ${lost[0]}, Turtle ${lost[1]}`;
+    });
+    rows.push(`Winner: ${r.match.winner === null ? "none" : r.match.winner === "draw" ? "draw" : r.match.winner === 0 ? "L10" : "Turtle"}`);
+    out("L10 against the Turtle, rolling hills, seed 303", rows);
+  }, 600_000);
 });

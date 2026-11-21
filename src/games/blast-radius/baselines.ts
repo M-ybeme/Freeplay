@@ -1,4 +1,4 @@
-import { fallbackAim, ordersProblem, planTurn, profile, simpleDeployment, type TurnPlan } from "./ai";
+import { fallbackAim, ordersProblem, planTurn, profile6a, simpleDeployment, type TurnPlan } from "./ai";
 import type { Bot } from "./aiMatch";
 import type { DeployOrders } from "./deploy";
 import { enemySide } from "./fortify";
@@ -27,7 +27,7 @@ const plainShot = (obs: Observation, aim: Aim): TurnPlan => ({
 
 /** Attack only: the first basic weapon (the Mortar), perfectly aimed with the wind read exactly, no shop, set up where it stands. */
 export const BRAWLER: Bot = (() => {
-  const prof = { ...profile(10), weapons: "first" as const, windError: 0, angleNoise: 0, powerNoise: 0, pickNoise: 0 };
+  const prof = { ...profile6a(10), weapons: "first" as const, windError: 0, angleNoise: 0, powerNoise: 0, pickNoise: 0 };
   return { name: "Brawler", deploy: (obs) => simpleDeployment(obs), turn: (obs, seed) => planTurn(obs, prof, seed) };
 })();
 
