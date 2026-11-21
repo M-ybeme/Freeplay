@@ -16,6 +16,49 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `139fb18` — Blast Radius: computer player foundations (Phase 6a)
+
+- The computer player's base: it finds and makes sensible attacks. No
+  solo mode yet (6c). Only new files: no rules id, physics, save format
+  or golden replay changed.
+- Information boundary: the planner only ever receives an Observation
+  (observe.ts), what a person at the screen sees. The seed, the log,
+  buried gems, future winds and the other side's round 0 orders are left
+  out, so cloning or simulating can't recover them. Tested: two matches
+  alike in everything visible but with another seed (so other winds to
+  come) and moved, revalued and extra buried gems give identical
+  observations and plans at levels 1, 5 and 10; a whole match plays the
+  same moves whatever is buried; a source check bans the planner from
+  importing the match, the map generator, the gem placer or the wind.
+- Aiming: ballistics.ts flies test shells with the game's own flightStep
+  (flight only, 10-60x cheaper than a whole shot) over a fixed budget of
+  tries. In calm air it lands within 3 cells of an open target in >=95%
+  of positions. ai.ts plays the best aims out in full on a copy of the
+  visible field and scores the damage it can count on: a shaky hand
+  discounts a small blast (Spike) more than a big one (Mortar). Without
+  that, levels 3-5 hit less often than level 1.
+- Levels 1-10 as in Pool (profile(level)): in 6a they differ in search
+  budget, weapons considered, wind reading (misread up to 45% at level 1,
+  learnt over its own shots) and aim steadiness (level 10 keeps a small
+  floor). Against a target that never fires back: level 1 hits 39%
+  (9.7 damage a shot), level 4 65%, level 7 84%, level 10 90% (26.9).
+- Never stalls: a plan is a person's moves carried out through the
+  match's own functions; a refused weapon falls back to the first basic
+  weapon, which can always be fired. 402 computer matches (all six maps,
+  both seats, rules 1, 3, 5 and 9): none unfinished, no refused moves, no
+  fallback shots, every save replayed to the same end. Level 10 beat
+  level 1 35-1, but lost 9-27 to a bunkered Turtle (tactics are 6b).
+- Deterministic and phone-friendly: work is counted in tries and whole
+  shots, never time. planTurnSliced runs the same plan in ~6 ms slices,
+  yielding with a message (0 ms timeouts were held back to 4 ms each and
+  nearly doubled the wall time). Chromium at phone size, 6x CPU throttle:
+  level 10 plans take 280-402 ms and no frame exceeded 16.9 ms (the same
+  plan unsliced froze one 333 ms frame), so no Worker is needed.
+- baselines.ts keeps fixed opponents for comparing later phases:
+  Brawler (perfect Mortar, attack only), Turtle (bunker or wall in round
+  0), Random and Idle. ai-report.test.ts reproduces the measurements on
+  demand (VITE_AI_REPORT=1).
+
 ## `c14bf41` — Blast Radius: the Dirt Bomb
 
 - Phase 5f-3. Rules 9 (now current) add the Dirt Bomb, a terrain tool
