@@ -16,6 +16,50 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `610f86b` — Blast Radius: computer player tactics (Phase 6b)
+
+- Hybrid planner: every turn starts with 6a's direct attack (same search,
+  same simulated-shot budget). It thinks tactically only when something
+  public calls for it: cover ≥ 15 on the protection measure (open maps
+  never exceeded 12, a bunker is about 40), a best direct shot that would
+  do < 20 as aimed, a thin crust over a hollow worth ≥ 10 fall damage, or
+  a held round that cuts hard ground with cover to cut. In open positions
+  6b makes exactly 6a's decisions at 6a's cost.
+- Tactics: besides the tank it aims at cover faces round it and the ground
+  beside it (tactics.ts), and looks a turn ahead (its next shot; at L7+
+  whether the enemy's reply could kill it). Cutting cover earns nothing by
+  itself, and anything but the best direct shot must beat it by
+  TACTIC_MARGIN (8). Both were added after measuring: rewarding cover cut
+  and weighing the estimated reply made it choose worse shots on luckier
+  estimates (a reply guessed at 34 after one shot and 0 after another was
+  about 40 after both).
+- Scoring by expected outcome: damage capped at the enemy's health, a kill
+  chance from shaken aims (with cover counted only when the enemy is
+  covered: counting it in the open cost L5 a quarter of its damage), and
+  each premium round's price. L5 spends Heavy Mortars when they buy kills
+  (29 → 35 kills of 48 on a 30-health enemy, 17 rounds); L10 keeps them.
+- The hand's shake and the loose pick use their own seeded streams, so two
+  planners choosing the same aim fire the identical shot: comparisons are
+  paired. Brawler and Turtle have no shake and are unchanged.
+- Measured (24 paired positions, net over two turns with a perfect-aim
+  enemy replying): better on the bunker at L5 (−6.0 v −11.7), the rock
+  shell at L10 (23.5 v 20.5) and the Breacher shell (38.2 v 36.2);
+  slightly worse on four (rock shell L5, bunker L10, thin crust L10,
+  keeping premium L10, each by 1–2 per position; none with a steady
+  hand). Whole matches: v Turtle L10 4–32 (6a 3–33), v Brawler unchanged,
+  head to head 20–16. Losses to the baselines are the aim race: steady
+  hands go 20–16 against both.
+- Performance (browser, phone size, 6× CPU): longest planning slice 22.7
+  ms (was 39.5; floor is one blast-collapse physics step), no frame over
+  50 ms, tactical positions 1.6–1.9× 6a's time (0.6–0.7 s at L10). No Web
+  Worker. Finer yields only; plans are unchanged by slicing.
+- aiScenarios.ts: controlled positions judged by firing for real, two quiet
+  turns, and an exchange with the enemy replying. aiTactics.test.ts: 12
+  paired tests v 6a at L5 and L10. The report (ai-report.test.ts) has the
+  full comparison.
+- Deferred: Dirt Bomb plug/re-cover tactics. No physics, damage, economy,
+  rules, save format or golden replay changed.
+
 ## `139fb18` — Blast Radius: computer player foundations (Phase 6a)
 
 - The computer player's base: it finds and makes sensible attacks. No
