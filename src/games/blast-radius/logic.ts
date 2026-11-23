@@ -92,6 +92,17 @@ export interface LastShot {
   found?: number;
 }
 
+/** The computer opponent of a solo match: always Player 2, at a level 1-10. */
+export interface Opponent {
+  player: 1;
+  level: number;
+}
+
+export function isOpponent(v: unknown): v is Opponent {
+  const o = v as Opponent;
+  return !!o && typeof o === "object" && o.player === 1 && Number.isInteger(o.level) && o.level >= 1 && o.level <= 10;
+}
+
 export interface Match {
   /** The rules this match is played with; fixed for its whole life (see rules.ts). */
   rules: Rules;
@@ -138,6 +149,8 @@ export interface Match {
   ammo: [AmmoStock, AmmoStock];
   winner: Winner;
   log: LogEntry[];
+  /** Solo play (Phase 6c): which player the computer controls, and at what level. Absent in a 2-player match. Replay never reads it. */
+  opponent?: Opponent;
 }
 
 /** Classic wind (rules 1-2), fresh every turn: calm sometimes, mostly light, now and then strong. Same seed and turn, same wind. */
@@ -515,13 +528,15 @@ export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
  */
 export type SavedMatch =
   | { version: 1; seed: number; choice: PresetChoice; log: LogEntry[] }
-  | { version: 2; rules: RulesId; seed: number; choice: PresetChoice; log: LogEntry[]; setup?: MatchSetup };
+  | { version: 2; rules: RulesId; seed: number; choice: PresetChoice; log: LogEntry[]; setup?: MatchSetup; opponent?: Opponent };
 
 export function saveOf(match: Match): SavedMatch {
   const base = { seed: match.seed, choice: match.choice, log: match.log.slice() };
   if (match.rules.id === 1) return { version: 1, ...base };
   // The setup only appears where it says something, so saves of earlier rules keep their exact shape.
-  return Object.keys(match.setup).length ? { version: 2, rules: match.rules.id, ...base, setup: { ...match.setup } } : { version: 2, rules: match.rules.id, ...base };
+  // So does the opponent: it is written only for solo matches.
+  const saved: SavedMatch = Object.keys(match.setup).length ? { version: 2, rules: match.rules.id, ...base, setup: { ...match.setup } } : { version: 2, rules: match.rules.id, ...base };
+  return match.opponent ? { ...saved, opponent: { ...match.opponent } } : saved;
 }
 
 export function rulesOf(saved: SavedMatch): Rules {
@@ -540,6 +555,7 @@ export function isSavedMatch(v: unknown): v is SavedMatch {
   const s = v as SavedMatch;
   if (!s || !(s.version === 1 || (s.version === 2 && isRulesId(s.rules)))) return false;
   const rules = rulesOf(s);
+  if (s.version === 2 && s.opponent !== undefined && !isOpponent(s.opponent)) return false;
   if (s.version === 2 && s.setup !== undefined) {
     const st = s.setup;
     if (!rules.deployment || typeof st !== "object" || st === null) return false;
@@ -596,6 +612,7 @@ export class InvalidSaveError extends Error {
  */
 export function restore(saved: SavedMatch): Match {
   const match = newMatch(saved.seed, saved.choice, rulesOf(saved), saved.version === 2 ? (saved.setup ?? {}) : {});
+  if (saved.version === 2 && saved.opponent) match.opponent = { ...saved.opponent };
   const strict = match.rules.armory !== null;
   for (let i = 0; i < saved.log.length; i++) {
     const entry = saved.log[i];

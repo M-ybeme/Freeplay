@@ -9,11 +9,12 @@ import type { PlayerId } from "./tanks";
 import { NAMES, endedOnTime, type PresetChoice, type TerrainEdit } from "./logic";
 import { MAX_WIND } from "./shot";
 import { PRESETS, PRESET_INFO, REINFORCED, ROCK, SOIL } from "./terrain";
-import { useBlastRadius } from "./useBlastRadius";
+import { LEVEL_NAME, useBlastRadius } from "./useBlastRadius";
+import type { Level } from "./ai";
 import "./BlastRadius.css";
 
 /*
- * Two players on one device. Each turn: aim (drag on the field, or the
+ * Two players on one device, or one against the computer (Player 2). Each turn: aim (drag on the field, or the
  * buttons and keys), then Fire. The play area (players, field, controls,
  * status) is sized to the screen so nothing scrolls while playing; the
  * new-match settings sit below it. The development tools from Phase 2
@@ -413,6 +414,7 @@ export function BlastRadius() {
                   <span className="br-player__short" aria-hidden="true">
                     {SHORT[t.id]}
                   </span>
+                  {g.opponent?.player === t.id && <span className="br-player__cpu"> · CPU</span>}
                   {turn && <span className="br-player__turn"> · turn</span>}
                 </span>
                 <span className="br-player__health">
@@ -457,7 +459,7 @@ export function BlastRadius() {
           version={g.version}
           takeDirty={g.takeDirty}
           getSim={g.getSim}
-          aims={m.aims}
+          aims={g.phase === "think" ? (m.turn === 0 ? [g.aim, m.aims[1]] : [m.aims[0], g.aim]) : m.aims}
           active={drafting ? (dep.mode === "build" ? deploying : null) : active}
           aim={g.aim}
           onAim={g.setAim}
@@ -660,9 +662,31 @@ export function BlastRadius() {
       </div>
 
       <div className="br-settings">
+        <div className="fp-seg" role="group" aria-label="Players for a new match">
+          {([true, false] as const).map((solo) => (
+            <button key={String(solo)} type="button" className="fp-seg__btn" aria-pressed={(g.players === "solo") === solo} onClick={() => g.requestNewMatch({ solo })}>
+              {solo ? "1 player" : "2 players"}
+            </button>
+          ))}
+        </div>
+        {g.players === "solo" && (
+          <label className="br-level">
+            <span className="br-level__head">
+              <span className="fp-label">Computer skill</span>
+              <span className="br-level__value">
+                {g.level} · {LEVEL_NAME(g.level)}
+              </span>
+            </span>
+            <input type="range" min={1} max={10} step={1} value={g.level} aria-valuetext={`${g.level}, ${LEVEL_NAME(g.level)}`} onChange={(e) => g.setLevel(Number(e.target.value) as Level)} />
+            <span className="br-level__ends" aria-hidden="true">
+              <span>{LEVEL_NAME(1)}</span>
+              <span>{LEVEL_NAME(10)}</span>
+            </span>
+          </label>
+        )}
         <div className="fp-seg" role="group" aria-label="Battlefield for a new match">
           {(["random", ...PRESETS] as PresetChoice[]).map((p) => (
-            <button key={p} type="button" className="fp-seg__btn" aria-pressed={g.choice === p} onClick={() => g.requestNewMatch(p)}>
+            <button key={p} type="button" className="fp-seg__btn" aria-pressed={g.choice === p} onClick={() => g.requestNewMatch({ preset: p })}>
               {p === "random" ? "Random" : PRESET_INFO[p].name}
             </button>
           ))}
@@ -679,6 +703,16 @@ export function BlastRadius() {
         <p className="br-settings__map">
           {PRESET_INFO[m.preset].name} · {PRESET_INFO[m.preset].blurb}
         </p>
+        {g.opponent && (
+          <p className="br-settings__map">
+            This match: you against the computer at level {g.opponent.level} · {LEVEL_NAME(g.opponent.level)}.{g.players === "solo" && g.level !== g.opponent.level ? ` Level ${g.level} from the next match.` : ""}
+          </p>
+        )}
+        {g.players === "solo" && (
+          <p className="br-settings__map">
+            Record at level {g.level}: {g.record.wins} won · {g.record.losses} lost · {g.record.draws} drawn
+          </p>
+        )}
       </div>
 
       {DEV && (

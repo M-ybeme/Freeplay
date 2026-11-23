@@ -838,6 +838,16 @@ export interface SliceOptions {
   now?: () => number;
   /** How to give the browser a turn (a 0 ms timeout by default). */
   pause?: () => Promise<void>;
+  /** Checked between slices: when it says so, planning stops and the promise rejects with PlanAborted (the match moved on). */
+  aborted?: () => boolean;
+}
+
+/** A sliced plan given up because the match it was for is gone (a new match, the page left). */
+export class PlanAborted extends Error {
+  constructor() {
+    super("Planning aborted");
+    this.name = "PlanAborted";
+  }
 }
 
 /**
@@ -888,6 +898,7 @@ export async function planTurnSliced(obs: Observation, prof: Profile, seed: numb
       stats.cutShort = true;
     }
     await pause();
+    if (opts.aborted?.()) throw new PlanAborted();
   }
 }
 

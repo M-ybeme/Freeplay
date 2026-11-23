@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGameStorage } from "../../hooks/useGameStorage";
 import { readJSON, writeJSON } from "../../services/storage/localStorage";
+import { COMPUTER_DELAY_MS, EMPTY_RECORD, addResult, type MatchRecord } from "../versus";
+import { LEVELS, PlanAborted, planTurnSliced, profile, simpleDeployment, type Level } from "./ai";
 import { ammoIn, holdingText, itemIn, shopItems, type ShopId } from "./armory";
+import { observe } from "./observe";
+import { deriveSeed } from "./rng";
 import { an, campBuildPlan, campBuyProblem, repositionTank, type DeployOrders } from "./deploy";
 import { startSpot, type FortId } from "./fortify";
 import {
@@ -30,6 +34,7 @@ import {
   endedOnTime,
   turnsLeft,
   type Match,
+  type Opponent,
   type PresetChoice,
   type TerrainEdit,
 } from "./logic";
@@ -60,9 +65,33 @@ import { PRESET_INFO, unionRect, type Rect } from "./terrain";
  * Shots play at the simulation's fixed step (see shot.ts `advance`), so
  * what's on screen is exactly what the rules computed. The match is
  * saved as its seed and log after every turn (see logic.ts).
+ *
+ * Solo (Phase 6c): the computer plays Player 2. On its turn the phase is
+ * "think": it plans in slices (ai.ts planTurnSliced) so the page keeps
+ * drawing, then makes its moves through the same functions a person's
+ * buttons call, one at a time with a message each, and its shot runs
+ * through the same shot -> pause steps. Nothing a person can press acts
+ * while it's thinking. Its round 0 needs no cover screen: it deploys
+ * straight after Player 1. Its plans are seeded from the match seed and
+ * turn number, so a reload mid-turn replans the same turn.
  */
 
-export type Phase = "deploy" | "aim" | "shot" | "pause" | "over";
+export type Phase = "deploy" | "aim" | "think" | "shot" | "pause" | "over";
+
+/** Names for the levels, as Pool names its own. */
+export const LEVEL_NAME = (l: number) => (l <= 2 ? "Recruit" : l <= 4 ? "Gunner" : l <= 6 ? "Veteran" : l <= 8 ? "Ace" : "Warlord");
+export const DEFAULT_LEVEL: Level = 5;
+const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);
+
+/** The computer controls this match's current player. */
+function computerToMove(m: Match): boolean {
+  return !!m.opponent && m.winner === null && !m.deploy && m.turn === m.opponent.player;
+}
+
+/** The phase a match at rest is in. */
+function restingPhase(m: Match): Phase {
+  return m.winner !== null ? "over" : m.deploy ? "deploy" : computerToMove(m) ? "think" : "aim";
+}
 
 const MATCH_KEY = "freeplay:blast-radius:match";
 /** How long the result of a shot stays on screen before the next turn. */
@@ -152,15 +181,56 @@ function endText(m: Match): string {
   return m.winner === "draw" ? "Both tanks destroyed: it's a draw." : `${NAMES[m.winner as PlayerId]} wins!`;
 }
 
+/** The computer deploys now (solo, round 0, Player 1's orders are in). */
+function computerDeploying(m: Match): boolean {
+  return !!m.opponent && m.winner === null && m.deploy !== null && deployer(m) === m.opponent.player;
+}
+
+function thinkingText(m: Match): string {
+  return `${NAMES[m.turn]} is thinking…`;
+}
+
+/** What the status line says when a match is opened (started or reloaded). */
+function openingText(m: Match): string {
+  const name = PRESET_INFO[m.preset].name;
+  if (m.winner !== null) return endText(m);
+  if (m.deploy) {
+    if (!m.opponent) return `${name}. Round 0: deployment.`;
+    if (computerDeploying(m)) return `${name}. ${NAMES[m.opponent.player]} is deploying…`;
+    const p = deployer(m) ?? 0;
+    return `${name}. Round 0: place your tank, buy and build. ${m.purse[p]} gems.`;
+  }
+  return `${name}. ${computerToMove(m) ? thinkingText(m) : turnText(m)}`;
+}
+
+/** Settings for the next match. */
+export interface NextMatch {
+  preset: PresetChoice;
+  solo: boolean;
+}
+
 export function useBlastRadius() {
   const [choice, setChoice] = useGameStorage<PresetChoice>("blast-radius", "preset", "random");
-  const [match, setMatch] = useState<Match>(() => loadSaved() ?? newMatch(newSeed(), choice));
-  const [phase, setPhase] = useState<Phase>(() => (match.winner !== null ? "over" : match.deploy ? "deploy" : "aim"));
+  const [players, setPlayers] = useGameStorage<"solo" | "duo">("blast-radius", "players", "duo");
+  const [levelPref, setLevel] = useGameStorage<Level>("blast-radius", "level", DEFAULT_LEVEL);
+  const level: Level = isLevel(levelPref) ? levelPref : DEFAULT_LEVEL;
+  /** Solo results, per level (see versus.ts). */
+  const [records, setRecords] = useGameStorage<Partial<Record<Level, MatchRecord>>>("blast-radius", "records", {});
+  const [match, setMatch] = useState<Match>(() => {
+    const saved = loadSaved();
+    if (saved) return saved;
+    const m = newMatch(newSeed(), choice);
+    if (players === "solo") m.opponent = { player: 1, level };
+    return m;
+  });
+  const [phase, setPhase] = useState<Phase>(() => restingPhase(match));
   const [aim, setAimState] = useState<Aim>(() => match.aims[match.turn]);
-  const [message, setMessage] = useState(() => (match.winner !== null ? endText(match) : match.deploy ? `${PRESET_INFO[match.preset].name}. Round 0: deployment.` : `${PRESET_INFO[match.preset].name}. ${turnText(match)}`));
+  const [message, setMessage] = useState(() => openingText(match));
   const [version, setVersion] = useState(0);
   const [focus, setFocus] = useState({ target: match.turn as PlayerId, key: 0 });
-  const [pendingNew, setPendingNew] = useState<PresetChoice | null>(null);
+  const [pendingNew, setPendingNew] = useState<NextMatch | null>(null);
+  /** A solo match that has just ended here (not one reloaded already over), so its result is recorded once. */
+  const finished = useRef<Match | null>(null);
   const [reducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const sim = useRef<{ sim: ShotSim; kind: "shot" | "edit" | "build"; shooter: PlayerId; item?: FortId } | null>(null);
   /** Aiming a shot, or placing a fortification (rules 5+). */
@@ -173,7 +243,7 @@ export function useBlastRadius() {
   const [spot, setSpot] = useState(0);
   const dirty = useRef<Rect | "all" | null>("all");
   /** Round 0 (rules 6+): the cover screen between players, the deploying player's draft orders, and whether they're placing the tank or building. */
-  const [curtain, setCurtain] = useState(() => match.deploy !== null);
+  const [curtain, setCurtain] = useState(() => match.deploy !== null && !match.opponent);
   const [draft, setDraft] = useState<DeployOrders>(() => freshDraft(match));
   const [deployMode, setDeployMode] = useState<"tank" | "build">("tank");
 
@@ -193,18 +263,20 @@ export function useBlastRadius() {
   const getSim = useCallback(() => sim.current?.sim ?? null, []);
 
   const start = useCallback(
-    (seed: number, preset: PresetChoice) => {
+    (seed: number, preset: PresetChoice, opponent: Opponent | null) => {
       const m = newMatch(seed, preset);
+      if (opponent) m.opponent = opponent;
       sim.current = null;
+      finished.current = null;
       dirty.current = "all";
       setMatch(m);
       setMode("fire");
-      setPhase(m.deploy ? "deploy" : "aim");
-      setCurtain(m.deploy !== null);
+      setPhase(restingPhase(m));
+      setCurtain(m.deploy !== null && !opponent);
       setDraft(freshDraft(m));
       setDeployMode("tank");
       setAimState(m.aims[0]);
-      setMessage(m.deploy ? `${PRESET_INFO[m.preset].name}. Round 0: deployment.` : `${PRESET_INFO[m.preset].name}. ${turnText(m)}`);
+      setMessage(openingText(m));
       setFocus((f) => ({ target: 0, key: f.key + 1 }));
       setPendingNew(null);
       writeJSON(MATCH_KEY, saveOf(m));
@@ -234,8 +306,9 @@ export function useBlastRadius() {
         finishEdit(match);
         writeJSON(MATCH_KEY, saveOf(match));
         setMessage(describeShot(live.sim, null) || "Ground changed.");
-        setPhase(match.winner !== null ? "over" : "aim");
+        setPhase(restingPhase(match));
         if (match.winner !== null) setMessage(endText(match));
+        else if (computerToMove(match)) setMessage(thinkingText(match));
         bump();
         return;
       }
@@ -249,6 +322,8 @@ export function useBlastRadius() {
       }
       const mining = finishTurn(match, live.sim);
       writeJSON(MATCH_KEY, saveOf(match));
+      // Recorded as the save gets its result, so a reload during the pause can neither lose nor repeat it.
+      if (match.winner !== null && match.opponent) finished.current = match;
       // A shot that hit nobody but collected gems didn't miss.
       const shot = describeShot(live.sim, live.shooter);
       const mined = describeMining(mining, live.shooter);
@@ -269,11 +344,11 @@ export function useBlastRadius() {
           setPhase("over");
           setMessage((m) => `${m} ${endText(match)}`);
         } else {
-          setPhase("aim");
+          setPhase(restingPhase(match));
           setMode("fire");
           setAimState(match.aims[match.turn]);
           setFocus((f) => ({ target: match.turn, key: f.key + 1 }));
-          setMessage(turnText(match));
+          setMessage(computerToMove(match) ? thinkingText(match) : turnText(match));
         }
         sim.current = null;
         bump();
@@ -283,16 +358,95 @@ export function useBlastRadius() {
     return () => window.clearTimeout(id);
   }, [phase, match, reducedMotion]);
 
+  // A solo match that just ended goes into the record for its level.
+  useEffect(() => {
+    const m = finished.current;
+    if ((phase !== "pause" && phase !== "over") || !m || m !== match || !m.opponent) return;
+    finished.current = null;
+    const lv = isLevel(m.opponent.level) ? m.opponent.level : DEFAULT_LEVEL;
+    const outcome = m.winner === "draw" ? "draw" : m.winner === m.opponent.player ? "loss" : "win";
+    setRecords({ ...records, [lv]: addResult(records[lv] ?? EMPTY_RECORD, outcome) });
+  }, [phase, match, records, setRecords]);
+
+  /** The current player fires (their chosen weapon) with this aim: the shot starts playing. */
+  const launch = useCallback(
+    (a: Aim) => {
+      const shooter = match.turn;
+      sim.current = { sim: fireShot(match, a), kind: "shot", shooter };
+      const w = sim.current.sim.weapon;
+      const left = ammoIn(match.rules, w.id) ? ` (${match.ammo[shooter][w.id as keyof (typeof match.ammo)[0]] ?? 0} left)` : "";
+      setMessage(match.rules.arsenal.length > 1 ? `${NAMES[shooter]} fires the ${w.name}${left}.` : `${NAMES[shooter]} fires.`);
+      setPhase("shot");
+      bump();
+    },
+    [match],
+  );
+
   const fire = useCallback(() => {
     if (phase !== "aim") return;
-    const shooter = match.turn;
-    sim.current = { sim: fireShot(match, aim), kind: "shot", shooter };
-    const w = sim.current.sim.weapon;
-    const left = ammoIn(match.rules, w.id) ? ` (${match.ammo[shooter][w.id as keyof (typeof match.ammo)[0]] ?? 0} left)` : "";
-    setMessage(match.rules.arsenal.length > 1 ? `${NAMES[shooter]} fires the ${w.name}${left}.` : `${NAMES[shooter]} fires.`);
-    setPhase("shot");
-    bump();
-  }, [phase, match, aim]);
+    launch(aim);
+  }, [phase, aim, launch]);
+
+  // The computer's turn: plan without freezing the page, then buy, choose a weapon, turn the barrel and fire, a step at a time.
+  useEffect(() => {
+    if (phase !== "think" || !match.opponent) return;
+    let gone = false;
+    const p = match.turn;
+    const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    const step = reducedMotion ? REDUCED_TURN_PAUSE_MS : TURN_PAUSE_MS;
+    (async () => {
+      const t0 = performance.now();
+      const { plan } = await planTurnSliced(observe(match, p), profile(isLevel(match.opponent!.level) ? match.opponent!.level : DEFAULT_LEVEL), deriveSeed(match.seed, 9000 + match.turnNumber), { aborted: () => gone });
+      // However fast the plan, its turn reads as a turn.
+      await wait(Math.max(0, COMPUTER_DELAY_MS - (performance.now() - t0)));
+      if (gone) return;
+      for (const id of plan.buys) {
+        if (buyProblem(match, id)) continue;
+        buyFort(match, id);
+        writeJSON(MATCH_KEY, saveOf(match));
+        setMessage(`${NAMES[p]} buys ${boughtName(match, id)} for ${itemIn(shopItems(match.rules), id)?.price ?? 0}.`);
+        bump();
+        await wait(step);
+        if (gone) return;
+      }
+      chooseWeapon(match, plan.action.weapon);
+      setAimState(clampAim(plan.action.aim));
+      bump();
+      await wait(reducedMotion ? 0 : COMPUTER_DELAY_MS);
+      if (gone) return;
+      launch(plan.action.aim);
+    })().catch((e) => {
+      if (!(e instanceof PlanAborted)) throw e;
+    });
+    return () => {
+      gone = true;
+    };
+  }, [phase, match, reducedMotion, launch]);
+
+  // The computer's round 0 (simple for now: set up where it stands, keep the gems), then both are revealed.
+  const compDeploying = phase === "deploy" && computerDeploying(match);
+  useEffect(() => {
+    if (!compDeploying || !match.opponent) return;
+    const id = window.setTimeout(() => {
+      const p = match.opponent!.player;
+      if (commitDeployment(match, simpleDeployment(observe(match, p)))) commitDeployment(match, { x: Math.round(match.tanks[p].x), actions: [] });
+      writeJSON(MATCH_KEY, saveOf(match));
+      if (!match.deploy) reveal();
+      bump();
+    }, COMPUTER_DELAY_MS);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compDeploying, match]);
+
+  /** Round 0 is over: both deployments are shown and the first turn begins. */
+  function reveal() {
+    dirty.current = "all";
+    setPhase(restingPhase(match));
+    setMode("fire");
+    setAimState(match.aims[0]);
+    setFocus((f) => ({ target: 0, key: f.key + 1 }));
+    setMessage(revealText(match));
+  }
 
   const edit = useCallback(
     (e: TerrainEdit) => {
@@ -360,7 +514,8 @@ export function useBlastRadius() {
 
   /* ---------- Round 0 ---------- */
 
-  const deploying = phase === "deploy" ? deployer(match) : null;
+  // The person drafting round 0 orders (never the computer).
+  const deploying = phase === "deploy" && !computerDeploying(match) ? deployer(match) : null;
   // The draft carried out on a private copy; while the emplacement itself is refused, the tank is still shown where the player put it.
   const drafted = useMemo(() => {
     if (deploying === null) return null;
@@ -445,19 +600,15 @@ export function useBlastRadius() {
         return;
       }
       writeJSON(MATCH_KEY, saveOf(match));
-      if (match.deploy) {
+      if (match.deploy && computerDeploying(match)) {
+        // The computer deploys next, unseen: no cover needed.
+        setMessage(`${NAMES[deploying]} is ready. ${NAMES[match.opponent!.player]} is deploying…`);
+      } else if (match.deploy) {
         // The next player, behind the cover.
         setCurtain(true);
         setDraft(freshDraft(match));
         setMessage(`${NAMES[deploying]} is ready.`);
-      } else {
-        dirty.current = "all";
-        setPhase("aim");
-        setMode("fire");
-        setAimState(match.aims[0]);
-        setFocus((f) => ({ target: 0, key: f.key + 1 }));
-        setMessage(revealText(match));
-      }
+      } else reveal();
       setDeployMode("tank");
       bump();
     },
@@ -489,16 +640,28 @@ export function useBlastRadius() {
       chooseWeapon(match, id);
       bump();
     },
-    /** Start a new match; asks first if one is under way. */
-    requestNewMatch: (preset: PresetChoice = choice) => {
-      if (preset !== choice) setChoice(preset);
-      if (inProgress && phase !== "over") setPendingNew(preset);
-      else start(newSeed(), preset);
+    /** Start a new match (changing the battlefield or the players, if given); asks first if one is under way. */
+    requestNewMatch: (change: Partial<NextMatch> = {}) => {
+      const next: NextMatch = { preset: change.preset ?? choice, solo: change.solo ?? players === "solo" };
+      if (next.preset !== choice) setChoice(next.preset);
+      if (next.solo !== (players === "solo")) setPlayers(next.solo ? "solo" : "duo");
+      if (inProgress && phase !== "over") setPendingNew(next);
+      else start(newSeed(), next.preset, next.solo ? { player: 1, level } : null);
     },
-    confirmNewMatch: () => pendingNew !== null && start(newSeed(), pendingNew),
+    confirmNewMatch: () => pendingNew !== null && start(newSeed(), pendingNew.preset, pendingNew.solo ? { player: 1, level } : null),
     cancelNewMatch: () => setPendingNew(null),
     /** Development: replay a particular battlefield. */
-    loadSeed: (seed: number) => start(seed >>> 0, choice),
+    loadSeed: (seed: number) => start(seed >>> 0, choice, players === "solo" ? { player: 1, level } : null),
+    /** 1 player or 2 for the next match, and the computer's level (1-10) for the next solo match. */
+    players,
+    level,
+    setLevel: (l: Level) => isLevel(l) && setLevel(l),
+    /** The record against the computer at the chosen level. */
+    record: records[level] ?? EMPTY_RECORD,
+    /** The computer opponent of this match, if it's solo. */
+    opponent: match.opponent ?? null,
+    /** The computer is taking its turn or deploying: nothing a person presses acts. */
+    computerBusy: phase === "think" || compDeploying,
     /** Development: give the current player gems, to try the shop. */
     grantGems: (amount: number) => {
       if (phase !== "aim" || !match.rules.shop) return;
