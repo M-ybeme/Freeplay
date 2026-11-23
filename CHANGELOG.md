@@ -16,6 +16,37 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `09b5ca0` — Blast Radius: solo mode against the computer (Phase 6c)
+
+- New-match settings gain "1 player / 2 players" and, in 1-player mode, a
+  1–10 computer skill slider named in five bands like Pool's (Recruit,
+  Gunner, Veteran, Ace, Warlord). The computer plays Player 2; the HUD
+  marks it "P2 · CPU". The slider is the level for the next match; the
+  current match keeps the level it started with (shown as "This match: …
+  level 5. Level 9 from the next match.").
+- The computer's turn is a new phase, "think": everything a person can
+  press checks for "aim", so nothing acts while it plans. It plans with
+  `planTurnSliced` (seeded from the match seed and turn number, so a
+  reload replans the same turn), waits at least `COMPUTER_DELAY_MS`, then
+  buys (a message each), turns its barrel and fires through the same shot
+  and pause steps as a person. Round 0 needs no cover screen: Player 1
+  deploys, then the computer deploys straight away with the simple 6a
+  deployment, then both are revealed.
+- Leaving, starting a new match or switching players mid-plan abandons it:
+  `planTurnSliced` takes an `aborted` check between slices and rejects
+  with `PlanAborted`, and every later step checks the same flag. Checked
+  in a real browser: nothing from the old plan reaches the new match.
+- Saves: an optional `opponent: { player: 1, level }`, written only for
+  solo matches, so 2-player saves and the golden fixtures keep their exact
+  shape; replay never reads it. A shot is saved only once it has landed,
+  so a reload during the computer's shot replays that turn rather than
+  doubling it. Per-level records (`versus.ts`) are written when the save
+  gets its result, not when the end screen appears, so a reload in the
+  pause after the winning shot neither loses nor repeats the result.
+- Measured on a 375 px phone at 6× CPU throttle, level 10: about 1.1 s of
+  thinking, longest frame 35 ms, none over 50 ms. Checked at 320, 375,
+  768, 1440 and landscape 568×320, 640×360 and 812×375.
+
 ## `610f86b` — Blast Radius: computer player tactics (Phase 6b)
 
 - Hybrid planner: every turn starts with 6a's direct attack (same search,
