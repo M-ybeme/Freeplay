@@ -309,6 +309,12 @@ balance changes only for a clear exploit or broken mechanic. No v1.0 tag or anno
 - **Production build** (`vite build` + preview): no dev UI, dev functions removed from the bundle, no
   scratch files, service worker and offline load, no console errors.
 
+- **Done in 8b** (`docs/blast-radius-8b-report.md`), all but the physical devices: 10 browser
+  matches on the production build, 72 headless matches checked every turn, reload at every phase,
+  exploit probes, performance and accessibility recordings. One defect fixed (a reload took back a
+  shot in flight). Devices and real screen-reader speech: `docs/blast-radius-8b-device-checklist.md`,
+  run by the owner.
+
 ### 8b2. Shot-resolution frame spikes (carried from 7d)
 - At 6× CPU throttle, each shot has 1–3 frames over 50 ms (max 67–100 ms at 375×812 and 568×320 with
   Scatter, Heavy Mortar and a collapse), identical with or without the 7d effects. Profile where they

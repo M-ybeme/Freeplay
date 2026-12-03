@@ -114,6 +114,26 @@ function newSeed(): number {
   return Math.floor(Math.random() * 2 ** 32);
 }
 
+/**
+ * A shot or build is saved the moment it starts (Phase 8b), so reloading or
+ * leaving before it lands can't take it back: the saved match replays it to
+ * its end. A solo shot that ends the match then has to reach the record even
+ * if the page is gone before it lands: this notes the match (its seed and
+ * log length, as saved at launch) until its result is recorded.
+ */
+const UNRECORDED_KEY = "freeplay:blast-radius:unrecorded";
+interface Unrecorded {
+  seed: number;
+  n: number;
+}
+const noteUnrecorded = (m: Match) => writeJSON(UNRECORDED_KEY, m.opponent ? ({ seed: m.seed, n: m.log.length } satisfies Unrecorded) : null);
+const clearUnrecorded = () => writeJSON(UNRECORDED_KEY, null);
+/** A solo match that was loaded already over, whose last shot or build was launched but never recorded. */
+function loadedUnrecorded(m: Match): boolean {
+  const u = readJSON<Unrecorded | null>(UNRECORDED_KEY, null);
+  return !!u && !!m.opponent && m.winner !== null && u.seed === m.seed && u.n === m.log.length;
+}
+
 function loadSaved(): Match | null {
   const saved = readJSON<unknown>(MATCH_KEY, null);
   if (!isSavedMatch(saved)) return null;
@@ -247,8 +267,9 @@ export function useBlastRadius() {
   const [version, setVersion] = useState(0);
   const [focus, setFocus] = useState({ target: match.turn as PlayerId, key: 0 });
   const [pendingNew, setPendingNew] = useState<NextMatch | null>(null);
-  /** A solo match that has just ended here (not one reloaded already over), so its result is recorded once. */
-  const finished = useRef<Match | null>(null);
+  /** A solo match that has just ended here (or whose ending shot was in flight when the page went), so its result is recorded once. */
+  const [resumedUnrecorded] = useState(() => (loadedUnrecorded(match) ? match : null));
+  const finished = useRef<Match | null>(resumedUnrecorded);
   const [reducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const sim = useRef<{ sim: ShotSim; kind: "shot" | "edit" | "build"; shooter: PlayerId; item?: FortId } | null>(null);
   /** Aiming a shot, or placing a fortification (rules 5+). */
@@ -298,6 +319,7 @@ export function useBlastRadius() {
       setFocus((f) => ({ target: 0, key: f.key + 1 }));
       setPendingNew(null);
       writeJSON(MATCH_KEY, saveOf(m));
+      clearUnrecorded();
       bump();
     },
     [],
@@ -335,6 +357,7 @@ export function useBlastRadius() {
         writeJSON(MATCH_KEY, saveOf(match));
         // A build can be the turn the time runs out on.
         if (match.winner !== null && match.opponent) finished.current = match;
+        else clearUnrecorded();
         setMessage(`${says(voiceOf(match), live.shooter, "builds", "build")} ${article(fortIn(match.rules, live.item!)!.name)}.`);
         setPhase("pause");
         bump();
@@ -344,6 +367,7 @@ export function useBlastRadius() {
       writeJSON(MATCH_KEY, saveOf(match));
       // Recorded as the save gets its result, so a reload during the pause can neither lose nor repeat it.
       if (match.winner !== null && match.opponent) finished.current = match;
+      else clearUnrecorded();
       // A shot that hit nobody but collected gems didn't miss.
       const shot = describeShot(live.sim, live.shooter, voiceOf(match));
       const mined = describeMining(mining, live.shooter, voiceOf(match));
@@ -386,6 +410,7 @@ export function useBlastRadius() {
     const lv = isLevel(m.opponent.level) ? m.opponent.level : DEFAULT_LEVEL;
     const outcome = m.winner === "draw" ? "draw" : m.winner === m.opponent.player ? "loss" : "win";
     setRecords({ ...records, [lv]: addResult(records[lv] ?? EMPTY_RECORD, outcome) });
+    clearUnrecorded();
   }, [phase, match, records, setRecords]);
 
   /** The current player fires (their chosen weapon) with this aim: the shot starts playing. */
@@ -393,6 +418,9 @@ export function useBlastRadius() {
     (a: Aim) => {
       const shooter = match.turn;
       sim.current = { sim: fireShot(match, a), kind: "shot", shooter };
+      // Saved with the shot in it: a reload from here replays it to its end (see UNRECORDED_KEY).
+      noteUnrecorded(match);
+      writeJSON(MATCH_KEY, saveOf(match));
       const w = sim.current.sim.weapon;
       const left = ammoIn(match.rules, w.id) ? ` (${match.ammo[shooter][w.id as keyof (typeof match.ammo)[0]] ?? 0} left)` : "";
       const who = says(voiceOf(match), shooter, "fires", "fire");
@@ -434,6 +462,8 @@ export function useBlastRadius() {
       if (plan.build) {
         const s = buildFort(match, plan.build.item, plan.build.x);
         if (s) {
+          noteUnrecorded(match);
+          writeJSON(MATCH_KEY, saveOf(match));
           sim.current = { sim: s, kind: "build", shooter: p, item: plan.build.item };
           setPhase("shot");
           bump();
@@ -549,6 +579,8 @@ export function useBlastRadius() {
     const shooter = match.turn;
     const s = buildFort(match, fortItem, spot);
     if (!s) return;
+    noteUnrecorded(match);
+    writeJSON(MATCH_KEY, saveOf(match));
     sim.current = { sim: s, kind: "build", shooter, item: fortItem };
     setPhase("shot");
     bump();
