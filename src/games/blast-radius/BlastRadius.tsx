@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConfirmPrompt } from "../../components/ConfirmPrompt/ConfirmPrompt";
+import { useGameStorage } from "../../hooks/useGameStorage";
+import { HowToPlay } from "./HowToPlay";
 import { Battlefield, type Tool, type ToolAction } from "./Battlefield";
 import { ammoIn, itemIn, type AmmoId, type AmmoStock, type ShopId, type ShopItem } from "./armory";
 import type { FortId } from "./fortify";
@@ -36,6 +38,9 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
 const RADII = { small: 16, medium: 30, large: 55, tunnel: 9, dirt: 28, rock: 20, steel: 12 } as const;
 const ADDS = { dirt: SOIL, rock: ROCK, steel: REINFORCED } as const;
 const SHORT = ["P1", "P2"] as const;
+
+/** The first-match tips, remembered once dismissed or done. */
+type TipId = "deploy" | "aim" | "gems" | "shop";
 
 /** Elevation above the horizon and which way the barrel points. */
 function angleText(angle: number): string {
@@ -278,6 +283,9 @@ export function BlastRadius() {
   const [tool, setTool] = useState<Tool>("medium");
   const [seedText, setSeedText] = useState("");
   const aiming = g.phase === "aim";
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [tipsDone, setTipsDone] = useGameStorage<TipId[]>("blast-radius", "tips", []);
+  const [tipsReset, setTipsReset] = useState(false);
   const active = aiming ? m.turn : null;
 
   // The view follows the turn; "P1"/"P2" override it until the next turn.
@@ -341,7 +349,7 @@ export function BlastRadius() {
     const onKey = (e: KeyboardEvent) => {
       if (g.pendingNew !== null || e.altKey || e.ctrlKey || e.metaKey) return;
       const el = e.target as HTMLElement;
-      if (el.closest("input, select, textarea, [role=alertdialog]")) return;
+      if (el.closest("input, select, textarea, [role=alertdialog], dialog")) return;
       const step = e.shiftKey ? 5 : 1;
       if (g.phase === "deploy") {
         // Deployment: arrows move the tank (or the fortification), B switches, 1-3 choose, Space/Enter buys or builds, Enter (placing the tank) is Ready, Z undoes.
@@ -394,9 +402,64 @@ export function BlastRadius() {
     g.edit(e);
   };
 
+  // First-match tips (Phase 7b): one at a time, only while a person is deploying or aiming (never during a shot
+  // or the computer's turn), each shown until dismissed or until its moment passes, remembered per device.
+  const v = voiceOf(m);
+  const yours = aiming && (v.you === null || m.turn === v.you);
+  const tipDone = (id: TipId) => tipsDone.includes(id);
+  const tipNow: TipId | null =
+    drafting && dep.mode === "tank" && !tipDone("deploy")
+      ? "deploy"
+      : ((drafting && dep.mode === "build") || (yours && building)) && !tipDone("shop")
+        ? "shop"
+        : yours && !building && !tipDone("aim")
+          ? "aim"
+          : yours && !building && m.rules.gems && m.turnNumber >= 2 && m.gems.some((gem) => gem.revealed && gem.taken === null) && !tipDone("gems")
+            ? "gems"
+            : null;
+  const tip = helpOpen ? null : tipNow;
+  const finishTip = (id: TipId) => {
+    if (!tipsDone.includes(id)) setTipsDone([...tipsDone, id]);
+  };
+  // A tip that was on screen and whose moment has passed (the player moved on) counts as done.
+  const shownTip = useRef<TipId | null>(null);
+  useEffect(() => {
+    const was = shownTip.current;
+    if (was && was !== tipNow) finishTip(was);
+    shownTip.current = tipNow;
+  });
+  const tipText =
+    tip === "deploy"
+      ? "Round 0: move your tank inside the dashed lines with ◀ ▶, spend gems in the Shop, then press Ready."
+      : tip === "shop"
+        ? drafting
+          ? "In Round 0, buying and building don't use a turn. Undo takes back the last one."
+          : "Buying doesn't end your turn; building does. A round you buy can be fired right away."
+        : tip === "aim"
+          ? "Drag on the field or use Angle and Power. The dashed line is the barrel, not the path; wind pushes shots."
+          : tip === "gems"
+            ? "◆ Gems: blast away the ground a gem sits in to collect it. Optional: they pay for the Shop."
+            : "";
+  const overlay = (
+    <>
+      <div className="br-tip-live" aria-live="polite">
+        {tip && (
+          <div className="br-tip fp-enter" role="note" aria-label="Tip">
+            <p className="br-tip__text">{tipText}</p>
+            <button type="button" className="fp-btn fp-btn--secondary br-tip__close" aria-label="Dismiss tip" onClick={() => finishTip(tip)}>
+              ✕
+            </button>
+          </div>
+        )}
+      </div>
+      <button type="button" className="fp-btn fp-btn--secondary br-help-btn" aria-label="How to play" aria-haspopup="dialog" onClick={() => setHelpOpen(true)}>
+        ?
+      </button>
+    </>
+  );
+
   const winnerClass = m.winner === 0 ? " br-over--p1" : m.winner === 1 ? " br-over--p2" : "";
   // Solo matches speak of "you" and the computer; two-player matches of Player 1 and Player 2.
-  const v = voiceOf(m);
   const cpu = g.opponent?.player ?? null;
   const longName = (id: PlayerId) => (id === cpu ? `Computer (Level ${g.opponent!.level} · ${LEVEL_NAME(g.opponent!.level)})` : v.label[id]);
   const lookButton = (id: 0 | 1) => (
@@ -509,6 +572,7 @@ export function BlastRadius() {
           plan={drafting ? dep.plan : building && aiming ? g.plan : null}
           zone={zone}
           names={v.short}
+          overlay={overlay}
           navStart={lookButton(0)}
           navEnd={
             <>
@@ -774,6 +838,9 @@ export function BlastRadius() {
             <button type="button" className="fp-btn fp-btn--secondary" onClick={() => g.requestNewMatch()}>
               New match
             </button>
+            <button type="button" className="fp-btn fp-btn--secondary" aria-haspopup="dialog" onClick={() => setHelpOpen(true)}>
+              How to play
+            </button>
           </div>
         )}
         <p className="br-settings__map">
@@ -790,6 +857,21 @@ export function BlastRadius() {
           </p>
         )}
       </div>
+
+      <HowToPlay
+        open={helpOpen}
+        rules={m.rules}
+        onClose={() => {
+          setHelpOpen(false);
+          setTipsReset(false);
+        }}
+        onResetTips={() => {
+          shownTip.current = null; // the tip on screen before isn't "done" because of the reset
+          setTipsDone([]);
+          setTipsReset(true);
+        }}
+        tipsReset={tipsReset}
+      />
 
       {DEV && (
         <section className="br-debug" aria-labelledby="br-debug-title">

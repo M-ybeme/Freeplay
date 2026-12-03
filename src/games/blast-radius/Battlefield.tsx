@@ -86,6 +86,8 @@ interface Props {
   navEnd?: ReactNode;
   /** The tanks' labels on the field: "P1"/"P2", or "You"/"CPU" solo. */
   names?: readonly [string, string];
+  /** Laid over the field's corner: the Help button and first-match tips (they never resize it). */
+  overlay?: ReactNode;
 }
 
 const CAMERA_EASE = 7;
@@ -890,6 +892,7 @@ export function Battlefield(props: Props) {
           onPointerCancel={onUp}
           onKeyDown={onKey}
         />
+        {props.overlay}
       </div>
       <div className="br-field__nav">
         {props.navStart}

@@ -1618,3 +1618,241 @@
     font-size: 0.8rem;
   }
 }
+
+/* ---------- Help and first-match tips (Phase 7b) ---------- */
+
+/* Laid over the field's top corners, so they never take height from it. */
+.br-help-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  background: rgba(17, 16, 34, 0.8);
+  touch-action: manipulation;
+}
+
+.br-tip-live {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 2;
+  width: min(22rem, calc(100% - 56px));
+  pointer-events: none;
+}
+
+.br-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.6rem;
+  border: 1px solid var(--laser-blue);
+  border-radius: 8px;
+  background: rgba(17, 16, 34, 0.94);
+  box-shadow: 0 0 12px rgba(0, 217, 255, 0.25);
+  pointer-events: auto;
+}
+
+.br-tip__text {
+  flex: 1;
+  margin: 0;
+  padding-top: 0.15rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.br-tip__close {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+/* Small fields (short landscape): a tighter tip. */
+@media (orientation: landscape) and (max-height: 440px) {
+  .br-tip__text {
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+}
+
+/* The compact landscape field is tiny: the tip takes its full width (over the ? button) until dismissed. */
+@media (orientation: landscape) and (max-height: 370px) {
+  .br-tip-live {
+    z-index: 3;
+    width: calc(100% - 8px);
+  }
+
+  .br-tip {
+    padding: 0.2rem 0.2rem 0.2rem 0.45rem;
+  }
+}
+
+/* How to play: a native modal dialog, sized to the screen; its sections scroll inside it. */
+.br-help {
+  width: min(36rem, calc(100vw - 1rem));
+  max-width: none;
+  max-height: calc(100dvh - 1rem);
+  padding: 0;
+  color: var(--text);
+  border: 1px solid var(--uv-purple);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 28px rgba(139, 61, 255, 0.35);
+}
+
+.br-help::backdrop {
+  background: rgba(8, 6, 18, 0.75);
+}
+
+.br-help[open] {
+  animation: fp-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .br-help[open],
+  .br-tip {
+    animation: none;
+  }
+}
+
+.br-help__panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 1rem);
+}
+
+.br-help__head,
+.br-help__foot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.br-help__head {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--surface-2);
+}
+
+.br-help__foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  border-top: 1px solid var(--surface-2);
+}
+
+.br-help__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.br-help__close {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+.br-help__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+
+.br-help__section {
+  border-bottom: 1px solid var(--surface-2);
+}
+
+.br-help__section > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--laser-blue);
+  cursor: pointer;
+  list-style: none;
+}
+
+.br-help__section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.br-help__section > summary::before {
+  content: "▸" / "";
+  display: inline-block;
+  width: 1.1rem;
+  color: var(--muted);
+}
+
+.br-help__section[open] > summary::before {
+  content: "▾" / "";
+}
+
+.br-help__section > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.br-help__body {
+  padding: 0 0 0.6rem 1.1rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.br-help__body p,
+.br-help__body ul {
+  margin: 0 0 0.45rem;
+}
+
+.br-help__body ul {
+  padding-left: 1.1rem;
+}
+
+.br-help__list {
+  margin: 0;
+}
+
+.br-help__list > div {
+  margin-bottom: 0.4rem;
+}
+
+.br-help__list dt {
+  font-weight: 700;
+}
+
+.br-help__list dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Short landscape: tighter rows so a section shows beneath the header. */
+@media (orientation: landscape) and (max-height: 440px) {
+  .br-help__head,
+  .br-help__foot {
+    padding: 0.25rem 0.6rem;
+  }
+
+  .br-help__body {
+    font-size: 0.82rem;
+  }
+}
