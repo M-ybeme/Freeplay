@@ -198,6 +198,9 @@ export function HowToPlay({ open, rules, onClose, onResetTips, tipsReset }: Prop
               <li>
                 <strong>Keyboard</strong>: arrow keys aim and set power (Shift for steps of 5); Space or Enter fires; W or 1–9 picks a weapon; B opens the Shop.
               </li>
+              <li>
+                <strong>In the Shop</strong>: 1–9 picks an item; ◀ ▶ arrows move where it goes; Space or Enter buys or builds it; B goes back. Tab reaches every button; Esc closes a list or this panel.
+              </li>
               {rules.deployment && (
                 <li>
                   <strong>Round 0 keys</strong>: arrows move your tank; Z undoes; Enter is Ready.

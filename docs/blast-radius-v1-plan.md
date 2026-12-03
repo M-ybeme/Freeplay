@@ -187,7 +187,7 @@ comes before visual polish.
     Match end: the result title glows in once.
   - Reduced motion: the same marks, still (nothing grows, rises, falls or rings), then fade; CSS
     animations off.
-  - Not done: a structure outline flash (not in the 7d ruling).
+  - Not done: a structure outline flash (not in the 7d ruling; confirmed out of v1 when 7d was approved).
   - Budget: at 6× throttle (375×812, 568×320; Scatter, Heavy Mortar, collapse) median 16.7 ms and
     p95 16.8 ms, the same as before 7d; 1–3 frames per shot over 50 ms (max 67–100 ms) occur equally
     without the effects, so they are not from 7d. The 50 ms ceiling is not met by the game as a whole.
@@ -224,6 +224,18 @@ comes before visual polish.
   boundaries.
 - **Consistency:** shared `fp-*` primitives and theme tokens only; new colours only as *-text tokens
   where contrast requires.
+- **Ruled when 7d was approved:** 7f is the last Phase 7 increment. Touch targets at least 44×44 CSS px
+  where practical, counting the real hit area (an invisible expansion is fine if nothing overlaps); never
+  at the cost of battlefield space. A complete match playable by keyboard alone; shortcuts inert while a
+  dialog is open or the computer is playing; focus restored when dialogs close. Screen readers can tell
+  turn, health, gems, wind, weapon and ammo, angle and power, why an action is unavailable, what a shot
+  did, gems collected, and the result, without per-frame chatter. Contrast measured; colour never the
+  only signal; reduced motion rechecked everywhere. No HUD, picker or shop redesign unless an
+  accessibility problem requires it. The weapon choice resetting on reload stays a known minor v1 issue.
+  Deliverable: a findings report (found, fixed, remaining with severity) and before/after screenshots.
+- **As built:** see `docs/blast-radius-7f-accessibility.md`. The tablet power slider was resolved by
+  making − and + the target: from 621 to 820 px the slider goes, as on phones, which also removed an
+  overlap that covered "turn barrel right" at 690 and 768 wide.
 
 ### Phase 7 acceptance
 1. **Every rule explained in-page.** A first-time player can find what each of these does without
@@ -289,6 +301,12 @@ comes before visual polish.
   viewports; screen-reader spot checks.
 - **Production build** (`vite build` + preview): no dev UI, dev functions removed from the bundle, no
   scratch files, service worker and offline load, no console errors.
+
+### 8b2. Shot-resolution frame spikes (carried from 7d)
+- At 6× CPU throttle, each shot has 1–3 frames over 50 ms (max 67–100 ms at 375×812 and 568×320 with
+  Scatter, Heavy Mortar and a collapse), identical with or without the 7d effects. Profile where they
+  come from (terrain settle, collapse, texture upload) before changing anything; don't change physics
+  for presentation. Phase 7 acceptance item 6's throttle check depends on this.
 
 ### 8c. Exploits and broken situations (fix only what's demonstrably broken)
 Probe each case and record the result:

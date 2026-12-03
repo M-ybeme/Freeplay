@@ -50,6 +50,12 @@ function angleText(angle: number): string {
   return angle < 90 ? `${angle}° ▶` : `◀ ${180 - angle}°`;
 }
 
+/** The aim in words, for screen readers: "Angle 45 degrees, right; power 55". */
+function aimWords(aim: { angle: number; power: number }): string {
+  const dir = aim.angle === 90 ? "straight up" : aim.angle < 90 ? "right" : "left";
+  return `Angle ${aim.angle <= 90 ? aim.angle : 180 - aim.angle} degrees, ${dir}; power ${aim.power}`;
+}
+
 function windText(wind: number): string {
   if (wind === 0) return "Calm";
   return wind > 0 ? `${wind} ▶` : `◀ ${-wind}`;
@@ -202,7 +208,6 @@ function FortPanel(p: {
           disabled={p.disabled}
           aria-haspopup="dialog"
           onClick={p.onOpen}
-          aria-label={`${p.fort.name}${isAmmo ? " round" : ""}: ${p.fort.price} gems${held ? `, holding ${held}` : ""}. ${p.fort.blurb} Press to choose another item (1 to ${p.shop.length}).`}
         >
           {isAmmo ? <WeaponIcon id={p.fort.id} /> : <FortIcon id={p.fort.id as FortId} />}
           <span className="br-ctl__value br-item__value">
@@ -221,6 +226,8 @@ function FortPanel(p: {
           <span className="br-item__more" aria-hidden="true">
             ▾
           </span>
+          {/* 7f: the visible words name it; the rest is said after them. */}
+          <span className="br-sr">{`, ${p.fort.price} gems${held ? `, holding ${held}` : ""}. ${p.fort.blurb} Press to choose another item (1 to ${p.shop.length}).`}</span>
         </button>
       </div>
       {p.mode}
@@ -294,6 +301,24 @@ export function BlastRadius() {
     setGemSeen({ p: [p0, p1], n: [gemSeen.n[0] + (p0 > gemSeen.p[0] ? 1 : 0), gemSeen.n[1] + (p1 > gemSeen.p[1] ? 1 : 0)] });
   }
   const gemGain = gemSeen.n;
+
+  // Phase 7f: the angle and power readouts are silent (dragging on the field changes them every frame);
+  // instead the aim is said once, when it has stopped changing for a moment, and only on your own turn.
+  const aimSaid = aiming && !(g.opponent && m.turn === g.opponent.player) ? aimWords(g.aim) : "";
+  const [settledAim, setSettledAim] = useState("");
+  useEffect(() => {
+    if (!aimSaid) return;
+    const id = window.setTimeout(() => setSettledAim(aimSaid), 700);
+    return () => window.clearTimeout(id);
+  }, [aimSaid]);
+
+  // Phase 7f: the result panel replaces the controls, so focus on Fire would fall to the page. Put it on Rematch.
+  const rematch = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (g.phase !== "over") return;
+    const a = document.activeElement;
+    if (!a || a === document.body || a.closest(".br-controls, .br-field")) rematch.current?.focus({ preventScroll: true }); // 7e keeps it in view
+  }, [g.phase]);
 
   // The view follows the turn; "P1"/"P2" override it until the next turn.
   const manual = look && look.after === g.focus.key ? look : null;
@@ -508,7 +533,7 @@ export function BlastRadius() {
   const cpu = g.opponent?.player ?? null;
   const longName = (id: PlayerId) => (id === cpu ? `Computer (Level ${g.opponent!.level} · ${LEVEL_NAME(g.opponent!.level)})` : v.label[id]);
   const lookButton = (id: 0 | 1) => (
-    <button type="button" className={`fp-btn fp-btn--secondary br-look br-look--p${id + 1}`} aria-label={`View ${v.you === null ? NAMES[id] : id === v.you ? "your tank" : "the computer's tank"}`} onClick={() => lookAt(id)}>
+    <button type="button" className={`fp-btn fp-btn--secondary br-look br-look--p${id + 1}`} aria-label={`${v.you === null ? SHORT[id] : v.short[id]}: view ${v.you === null ? NAMES[id] : id === v.you ? "your tank" : "the computer's tank"}`} onClick={() => lookAt(id)}>
       {v.you === null ? SHORT[id] : v.short[id]}
     </button>
   );
@@ -562,8 +587,9 @@ export function BlastRadius() {
                   <span className="br-player__bar" aria-hidden="true">
                     <span style={{ width: `${t.health}%` }} />
                   </span>
-                  <span className="br-player__hp" aria-label={`${t.health} health`}>
+                  <span className="br-player__hp">
                     {t.health}
+                    <span className="br-sr"> health</span>
                   </span>
                 </span>
                 {m.rules.gems && (() => {
@@ -572,7 +598,9 @@ export function BlastRadius() {
                   const n = mine.purse[t.id];
                   const rounds = (m.rules.armory ?? []).map((a) => ({ id: a.id, name: a.weapon.name, n: mine.ammo[t.id][a.id] ?? 0 })).filter((r) => r.n > 0);
                   return (
-                    <span key={gemGain[t.id]} className={`br-player__gems${gemGain[t.id] > 0 ? " br-player__gems--gain" : ""}`} aria-label={`${n} ${n === 1 ? "gem" : "gems"}${rounds.map((r) => `, ${r.n} ${r.name} ${r.n === 1 ? "round" : "rounds"}`).join("")}`}>
+                    <span key={gemGain[t.id]} className={`br-player__gems${gemGain[t.id] > 0 ? " br-player__gems--gain" : ""}`}>
+                      {/* Phase 7f: real text, since an aria-label on a plain span isn't read. */}
+                      <span className="br-sr">{`${n} ${n === 1 ? "gem" : "gems"}${rounds.map((r) => `, ${r.n} ${r.name} ${r.n === 1 ? "round" : "rounds"}`).join("")}`}</span>
                       <GemIcon />
                       <span aria-hidden="true">{n}</span>
                       {rounds.map((r) => (
@@ -587,8 +615,11 @@ export function BlastRadius() {
               </div>
             );
           })}
-          <div className="fp-hud-tile br-wind" aria-label={windLabel(m.wind)}>
-            <span className="fp-hud-label">Wind</span>
+          <div className="fp-hud-tile br-wind">
+            <span className="br-sr">{windLabel(m.wind)}</span>
+            <span className="fp-hud-label" aria-hidden="true">
+              Wind
+            </span>
             <span className="br-wind__value" aria-hidden="true">
               {windText(m.wind)}
             </span>
@@ -726,7 +757,7 @@ export function BlastRadius() {
                   </dd>
                 </div>
               </dl>
-              <button type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
+              <button ref={rematch} type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
                 Rematch on a new battlefield
               </button>
             </div>
@@ -742,7 +773,7 @@ export function BlastRadius() {
                     ? "Both tanks destroyed by the same blast."
                     : `${NAMES[m.winner as 0 | 1]} is the last tank standing after ${m.turnNumber + 1} shots.`}
               </p>
-              <button type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
+              <button ref={rematch} type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
                 Rematch on a new battlefield
               </button>
             </div>
@@ -782,7 +813,6 @@ export function BlastRadius() {
                   disabled={!aiming}
                   aria-haspopup="dialog"
                   onClick={() => setPicker("weapon")}
-                  aria-label={`Weapon: ${weapon.name}, ${rounds !== null ? `${rounds} ${rounds === 1 ? "round" : "rounds"} left` : "unlimited"}. ${weapon.blurb} Press to choose a weapon (W cycles, 1 to ${arsenal.length} picks).`}
                 >
                   <WeaponIcon id={weapon.id} />
                   <span className="br-ctl__value br-weapon__value">
@@ -795,6 +825,8 @@ export function BlastRadius() {
                   <span className="br-item__more" aria-hidden="true">
                     ▾
                   </span>
+                  {/* 7f: the visible words name it; the rest is said after them. */}
+                  <span className="br-sr">{`, ${rounds !== null ? `${rounds} ${rounds === 1 ? "round" : "rounds"} left` : "unlimited"}. ${weapon.blurb} Press to choose a weapon (W cycles, 1 to ${arsenal.length} picks).`}</span>
                 </button>
               )}
               <div className="br-ctl br-ctl--angle">
@@ -805,7 +837,9 @@ export function BlastRadius() {
                   <span className="br-ctl__cap" id="br-angle-cap">
                     Angle
                   </span>
-                  <output aria-labelledby="br-angle-cap">{angleText(g.aim.angle)}</output>
+                  <output aria-labelledby="br-angle-cap" aria-live="off">
+                    {angleText(g.aim.angle)}
+                  </output>
                 </span>
                 <HoldButton label="Turn barrel right" disabled={!aiming} onStep={() => g.nudge(-1, 0)}>
                   ▶
@@ -829,7 +863,9 @@ export function BlastRadius() {
                   <label className="br-ctl__cap" htmlFor="br-power">
                     Power
                   </label>
-                  <output htmlFor="br-power">{g.aim.power}</output>
+                  <output htmlFor="br-power" aria-live="off">
+                    {g.aim.power}
+                  </output>
                 </span>
                 <HoldButton label="More power" disabled={!aiming} onStep={() => g.nudge(0, 1)}>
                   +
@@ -842,6 +878,9 @@ export function BlastRadius() {
           )}
         </div>
 
+        <p className="br-sr" aria-live="polite">
+          {settledAim}
+        </p>
         <p className="br__status" role="status">
           {deployHint ?? buildHint ?? g.message}
         </p>
