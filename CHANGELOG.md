@@ -16,6 +16,12 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `defcdb3` — Blast Radius: Home card art and attract animation
+
+- The Blast Radius cabinet on Home was blank: the game was never added to the shared `GameIcons` registry, so its card had no art and nothing moved when attract mode woke it. Found by the owner on the live site during release-candidate testing; approved as a presentation-only exception to the RC freeze.
+- New icon: a tank, its dashed shell arc over a hill, a crater and a buried gem, in the existing palette tokens. Attract loop (3 s, like the others): the barrel kicks, the shell flies the arc from the muzzle, bursts in the crater and settles back at the top of the arc. Transforms and opacity only; reduced motion never runs it.
+- No gameplay, AI, balance or in-game presentation change. Tests 932 passed / 10 skipped; lint and build clean.
+
 ## `4a7637d` — Blast Radius: v1.0 release candidate (Phase 8c)
 
 - The 8b mid-flight reload defect now has a permanent browser regression:
