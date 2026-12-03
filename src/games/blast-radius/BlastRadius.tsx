@@ -286,6 +286,15 @@ export function BlastRadius() {
   const [picker, setPicker] = useState<"weapon" | "shop" | null>(null);
   const active = aiming ? m.turn : null;
 
+  // Gems gained (a collected gem, a mine's payout): that player's count flashes once (Phase 7d).
+  // (Adjusted while rendering, React's pattern for state that follows a prop, so no effect re-renders.)
+  const [p0, p1] = m.purse;
+  const [gemSeen, setGemSeen] = useState<{ p: [number, number]; n: [number, number] }>({ p: [p0, p1], n: [0, 0] });
+  if (gemSeen.p[0] !== p0 || gemSeen.p[1] !== p1) {
+    setGemSeen({ p: [p0, p1], n: [gemSeen.n[0] + (p0 > gemSeen.p[0] ? 1 : 0), gemSeen.n[1] + (p1 > gemSeen.p[1] ? 1 : 0)] });
+  }
+  const gemGain = gemSeen.n;
+
   // The view follows the turn; "P1"/"P2" override it until the next turn.
   const manual = look && look.after === g.focus.key ? look : null;
   const focusTarget = manual ? manual.target : g.focus.target;
@@ -563,7 +572,7 @@ export function BlastRadius() {
                   const n = mine.purse[t.id];
                   const rounds = (m.rules.armory ?? []).map((a) => ({ id: a.id, name: a.weapon.name, n: mine.ammo[t.id][a.id] ?? 0 })).filter((r) => r.n > 0);
                   return (
-                    <span className="br-player__gems" aria-label={`${n} ${n === 1 ? "gem" : "gems"}${rounds.map((r) => `, ${r.n} ${r.name} ${r.n === 1 ? "round" : "rounds"}`).join("")}`}>
+                    <span key={gemGain[t.id]} className={`br-player__gems${gemGain[t.id] > 0 ? " br-player__gems--gain" : ""}`} aria-label={`${n} ${n === 1 ? "gem" : "gems"}${rounds.map((r) => `, ${r.n} ${r.name} ${r.n === 1 ? "round" : "rounds"}`).join("")}`}>
                       <GemIcon />
                       <span aria-hidden="true">{n}</span>
                       {rounds.map((r) => (
@@ -687,7 +696,7 @@ export function BlastRadius() {
             </div>
           ) : g.phase === "over" && v.you !== null ? (
             <div className={`br-over fp-enter${winnerClass}`}>
-              <p className="br-over__title">{m.winner === "draw" ? "Draw" : m.winner === v.you ? "Victory" : "Defeat"}</p>
+              <p className="br-over__title br-over__title--end">{m.winner === "draw" ? "Draw" : m.winner === v.you ? "Victory" : "Defeat"}</p>
               <p className="fp-result-detail">
                 {endedOnTime(m)
                   ? m.winner === "draw"
@@ -723,7 +732,7 @@ export function BlastRadius() {
             </div>
           ) : g.phase === "over" ? (
             <div className={`br-over fp-enter${winnerClass}`}>
-              <p className="br-over__title">{m.winner === "draw" ? "Draw" : `${NAMES[m.winner as 0 | 1]} wins`}</p>
+              <p className="br-over__title br-over__title--end">{m.winner === "draw" ? "Draw" : `${NAMES[m.winner as 0 | 1]} wins`}</p>
               <p className="fp-result-detail">
                 {endedOnTime(m)
                   ? m.winner === "draw"

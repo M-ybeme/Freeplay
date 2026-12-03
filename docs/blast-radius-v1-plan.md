@@ -173,6 +173,24 @@ comes before visual polish.
   - the end panel in the winner's colour.
 - **Reduced motion:** static versions only (no flashes, bursts or pulses), with information kept in text.
 - **Performance budget:** no frame over 50 ms at 6× throttle with effects on.
+- **As built (ruled: polish only, no mechanics/layout/AI changes):**
+  - `effects.ts` (pure, tested against real shots): a look per weapon — Mortar orange lob and one ring;
+    Heavy Mortar heavier red shell, two rings, thrown soil; Spike short cyan dart, narrow core, its
+    tunnel glowing; Breacher violet dart and a cutting star; Scatter amber shell, its split marked,
+    yellow fragments; Dirt Bomb a clod with a dusty trail landing in a soil puff (never a blast).
+  - Damage numbers say "Direct hit" / "Fall" in words; a ring marks the tank hurt; a destroyed tank
+    flares in its colour with "DESTROYED".
+  - A shot that hurt nobody says how it ended, once, where it ended: "Blocked" (a blast inside 75% of
+    its reach of a tank, with cover taking all of it), "No damage", or "Off the field". Nothing for a
+    shot that did damage, raised a mound or collected gems; never claims damage that didn't happen.
+  - Gems: "+N P1" underlined in the collector's colour; the HUD count brightens once on any gain.
+    Match end: the result title glows in once.
+  - Reduced motion: the same marks, still (nothing grows, rises, falls or rings), then fade; CSS
+    animations off.
+  - Not done: a structure outline flash (not in the 7d ruling).
+  - Budget: at 6× throttle (375×812, 568×320; Scatter, Heavy Mortar, collapse) median 16.7 ms and
+    p95 16.8 ms, the same as before 7d; 1–3 frames per shot over 50 ms (max 67–100 ms) occur equally
+    without the effects, so they are not from 7d. The 50 ms ceiling is not met by the game as a whole.
 
 ### 7e. Mobile layout
 - **Landscape:**

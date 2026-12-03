@@ -1737,9 +1737,51 @@
   animation: fp-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+/*
+ * Phase 7d: a gem count that just went up brightens once (the number
+ * changing says it too, so this is never the only signal), and the match
+ * result's title glows in once. Neither moves anything, and neither runs
+ * with reduced motion.
+ */
+.br-player__gems--gain {
+  animation: br-gem-gain 700ms ease-out 1;
+}
+
+@keyframes br-gem-gain {
+  0% {
+    color: #fff6e0;
+    text-shadow: 0 0 8px rgba(0, 255, 163, 0.9);
+  }
+  100% {
+    color: var(--text);
+    text-shadow: none;
+  }
+}
+
+.br-over__title--end {
+  animation: br-title-in 900ms ease-out 1 both;
+}
+
+@keyframes br-title-in {
+  0% {
+    opacity: 0.35;
+    text-shadow: 0 0 0 currentColor;
+  }
+  45% {
+    opacity: 1;
+    text-shadow: 0 0 14px currentColor;
+  }
+  100% {
+    opacity: 1;
+    text-shadow: 0 0 4px currentColor;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .br-help[open],
-  .br-tip {
+  .br-tip,
+  .br-player__gems--gain,
+  .br-over__title--end {
     animation: none;
   }
 }

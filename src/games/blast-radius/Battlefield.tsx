@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { dragAim, guideLength, roundAim, type DragAim } from "./aiming";
 import { approach, fitCamera, followCamera, prefersFollow, toScreen, toWorld, visibleSpan, type Camera, type Viewport } from "./camera";
+import { burstWeapon, damageLabel, jitter, lookOf, shooterOf, shotEnding, type Ending, type Rgb, type WeaponLook } from "./effects";
 import type { Gem } from "./gems";
 import type { LastShot } from "./logic";
 import { GEM_COLOURS, MATERIAL_COLOURS, hexToRgb, paintTerrain, type TerrainPalette } from "./paint";
@@ -27,7 +28,16 @@ import { AIR, type Rect, type Terrain } from "./terrain";
  *
  * Gems (rules 4+) are drawn only once revealed: a hidden gem is never
  * drawn, on the field or the minimap, and the terrain image knows nothing
- * of gems. A gem whose cell a blast removes pops (+value) as it goes.
+ * of gems. A gem whose cell a blast removes pops (+value) as it goes,
+ * labelled with who collected it.
+ *
+ * Shot effects (Phase 7d, see effects.ts) come only from the shot's own
+ * events, so they show what happened and never change it: each weapon's
+ * own trail and blast, a Spike's tunnel, ground crumbling, a ring on a tank
+ * that's hit, a flare on one destroyed, damage numbers with their cause in
+ * words, and a word where a shot that hurt nobody ended ("No damage",
+ * "Blocked", "Off the field"). With reduced motion nothing moves or grows:
+ * the same marks appear still, and fade.
  */
 
 export type Tool = "small" | "medium" | "large" | "tunnel" | "dirt" | "rock" | "steel";
@@ -103,21 +113,36 @@ interface Tokens {
   orange: string;
 }
 
-interface Flash {
-  x: number;
-  y: number;
-  r: number;
-  start: number;
-  /** A puff of thrown soil (a Dirt Bomb landing) rather than a blast. */
-  dust?: boolean;
-}
+/** Short-lived marks on the field, each from one event of the shot. */
+type Fx = { start: number; ms: number } & (
+  | { kind: "blast"; x: number; y: number; r: number; look: WeaponLook }
+  /** A puff of soil: a Dirt Bomb landing, or a tank landing after a fall. */
+  | { kind: "dust"; x: number; y: number; r: number }
+  /** A Scatter shell splitting. */
+  | { kind: "split"; x: number; y: number }
+  /** A Spike's tunnel, glowing along the path it bored. */
+  | { kind: "bore"; x0: number; y0: number; x1: number; y1: number; look: WeaponLook }
+  /** Unsupported ground crumbling away. */
+  | { kind: "collapse"; x: number; y: number; r: number }
+  /** A ring round a tank that's just been hurt. */
+  | { kind: "hit"; id: PlayerId }
+  /** A tank destroyed: a flare in its colour. */
+  | { kind: "flare"; id: PlayerId }
+  /** Where a shot that hurt nobody ended, in words. */
+  | { kind: "note"; ending: Ending }
+);
 
 interface Floater {
   id: PlayerId;
   text: string;
+  /** The cause in words ("Direct hit", "Fall"), or null for a plain blast. */
+  note: string | null;
   start: number;
   cause: string;
 }
+
+const SOIL: Rgb = [176, 136, 92];
+const rgba = (c: Rgb, a: number) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
 /**
  * Gems collected mid-shot, rising from where they were. Gems taken together (one blast, close by) share a
@@ -127,6 +152,8 @@ interface GemPop {
   gems: { x: number; y: number; value: number }[];
   total: number;
   start: number;
+  /** Who collected them (the shooter), if known. */
+  owner: PlayerId | null;
 }
 
 /** How close (cells) and how soon (ms) collected gems must be to share one label. */
@@ -358,6 +385,230 @@ function drawReadout(ctx: CanvasRenderingContext2D, x: number, y: number, aim: A
   ctx.fillText(text, bx + 5, by + 9);
 }
 
+/** A projectile: a round shell, a dart pointing along its path (Spike, Breacher), or a lumpy clod (Dirt Bomb). */
+function drawHead(ctx: CanvasRenderingContext2D, x: number, y: number, vx: number, vy: number, look: WeaponLook, s: number): void {
+  const r = Math.max(look.size * 0.75, look.size * 0.8 * s);
+  ctx.save();
+  ctx.fillStyle = look.head2;
+  ctx.shadowColor = look.trail;
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  if (look.head === "dart") {
+    const a = Math.atan2(vy, vx);
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.moveTo(r * 1.8, 0);
+    ctx.lineTo(-r * 1.2, -r * 0.6);
+    ctx.lineTo(-r * 1.2, r * 0.6);
+    ctx.closePath();
+  } else if (look.head === "clod") {
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const k = r * (0.8 + 0.3 * ((i * 5) % 3) / 2);
+      if (i === 0) ctx.moveTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
+      else ctx.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
+    }
+    ctx.closePath();
+  } else ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Outlined text, always readable over the sky or the ground. */
+function outlined(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, font: string): void {
+  ctx.font = font;
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = "rgba(8, 6, 18, 0.92)";
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+
+/**
+ * One shot effect, `el` ms after it began. Restrained: nothing covers the
+ * field, nothing flashes more than once, and with reduced motion nothing
+ * grows, rises or falls (the same marks show still, then fade).
+ */
+function drawFx(ctx: CanvasRenderingContext2D, f: Fx, el: number, cam: Camera, vp: Viewport, reduced: boolean, tanks: readonly Tank[], t: Tokens): void {
+  const s = cam.scale;
+  const k = Math.min(1, el / f.ms);
+  ctx.save();
+  switch (f.kind) {
+    case "blast": {
+      const { look } = f;
+      const c0 = toScreen(cam, f.x, f.y);
+      const kf = Math.min(1, el / FLASH_MS);
+      const base = Math.max(2, f.r * s * look.flash);
+      if (kf < 1) {
+        const r = base * (reduced ? 1 : 0.55 + 0.6 * kf);
+        const g = ctx.createRadialGradient(c0.x, c0.y, 0, c0.x, c0.y, r);
+        g.addColorStop(0, rgba(look.blast[0], 0.95 * (1 - kf)));
+        g.addColorStop(0.45, rgba(look.blast[1], 0.75 * (1 - kf)));
+        g.addColorStop(1, rgba(look.blast[2], 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(c0.x, c0.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Shock rings: the Mortar's one, the Heavy Mortar's two (moving, so not with reduced motion).
+      if (!reduced) {
+        for (let i = 0; i < look.rings; i++) {
+          const q = (el - 40 - i * 150) / 420;
+          if (q <= 0 || q >= 1) continue;
+          ctx.strokeStyle = rgba(look.blast[1], 0.7 * (1 - q));
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(c0.x, c0.y, base * (0.7 + 0.8 * q), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      // The Breacher cuts: a star of four lines through the burst.
+      if (look.star && kf < 1) {
+        ctx.strokeStyle = rgba(look.blast[0], 0.9 * (1 - kf));
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        const len = base * (reduced ? 1.2 : 0.8 + 0.6 * kf);
+        for (let i = 0; i < 4; i++) {
+          const a = Math.PI / 8 + (i * Math.PI) / 4;
+          ctx.moveTo(c0.x - Math.cos(a) * len, c0.y - Math.sin(a) * len);
+          ctx.lineTo(c0.x + Math.cos(a) * len, c0.y + Math.sin(a) * len);
+        }
+        ctx.stroke();
+      }
+      // The Heavy Mortar throws soil out of its crater.
+      if (look.debris && !reduced) {
+        ctx.fillStyle = rgba(SOIL, 0.9 * (1 - k));
+        for (let i = 0; i < look.debris; i++) {
+          const a = Math.PI * (1.1 + 0.8 * jitter(f.x, f.y, i));
+          const d = base * (0.5 + 0.9 * k * (0.6 + 0.6 * jitter(f.y, f.x, i)));
+          const sz = 1.5 + jitter(f.x, i, f.y);
+          ctx.fillRect(c0.x + Math.cos(a) * d, c0.y + Math.sin(a) * d + base * 0.8 * k * k, sz, sz);
+        }
+      }
+      break;
+    }
+    case "dust": {
+      const c0 = toScreen(cam, f.x, f.y);
+      const r = Math.max(4, f.r * s) * (reduced ? 1 : 0.6 + 0.6 * k);
+      const g = ctx.createRadialGradient(c0.x, c0.y, 0, c0.x, c0.y, r);
+      g.addColorStop(0, `rgba(226, 196, 150, ${(0.85 * (1 - k)).toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(150, 110, 70, ${(0.6 * (1 - k)).toFixed(3)})`);
+      g.addColorStop(1, "rgba(90, 64, 40, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(c0.x, c0.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case "split": {
+      // Where the Scatter shell opened into its fan: a small amber ring.
+      const c0 = toScreen(cam, f.x, f.y);
+      ctx.strokeStyle = `rgba(255, 194, 61, ${(0.9 * (1 - k)).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(c0.x, c0.y, reduced ? 8 : 4 + 12 * k, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case "bore": {
+      // The Spike's tunnel glows for a moment along the path it bored, so the penetration reads.
+      const a = toScreen(cam, f.x0, f.y0);
+      const b = toScreen(cam, f.x1, f.y1);
+      ctx.strokeStyle = f.look.trail;
+      ctx.globalAlpha = 0.85 * (1 - k);
+      ctx.shadowColor = f.look.trail;
+      ctx.shadowBlur = 8;
+      ctx.lineCap = "round";
+      ctx.lineWidth = Math.max(2, 2.4 * s);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      break;
+    }
+    case "collapse": {
+      // Ground that lost its support crumbling: soil dust drifting down where it fell.
+      for (let i = 0; i < 8; i++) {
+        const x = f.x + (jitter(f.x, f.y, i) - 0.5) * f.r * 1.6;
+        const y = f.y + (jitter(f.y, f.x, i) - 0.5) * f.r * 0.8 + (reduced ? 0 : f.r * 0.7 * k);
+        const c0 = toScreen(cam, x, y);
+        const r = Math.max(3, (f.r * 0.22 + jitter(i, f.x, f.y) * f.r * 0.18) * s);
+        ctx.fillStyle = `rgba(176, 136, 92, ${(0.55 * (1 - k)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(c0.x, c0.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case "hit": {
+      // A ring round the tank that was hurt, once.
+      const tank = tanks[f.id];
+      const c0 = toScreen(cam, tank.x, tank.y - TANK_H / 2);
+      ctx.strokeStyle = `rgba(255, 246, 224, ${(0.9 * (1 - k)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c0.x, c0.y, (TANK_W * 0.6 * s + 6) * (reduced ? 1 : 1 + 0.5 * k), 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case "flare": {
+      // A tank destroyed: a flare in its colour, and the word.
+      const tank = tanks[f.id];
+      const color = t.players[f.id];
+      const c0 = toScreen(cam, tank.x, tank.y - TANK_H / 2);
+      const q = Math.min(1, el / 700);
+      if (q < 1) {
+        const r = reduced ? 26 : 10 + 34 * q;
+        const g = ctx.createRadialGradient(c0.x, c0.y, 0, c0.x, c0.y, r);
+        g.addColorStop(0, `rgba(255, 246, 224, ${(0.7 * (1 - q)).toFixed(3)})`);
+        g.addColorStop(0.5, color);
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = 0.8 * (1 - q);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(c0.x, c0.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 1 - q;
+        ctx.beginPath();
+        ctx.arc(c0.x, c0.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = Math.min(1, 2.5 * (1 - k));
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      outlined(ctx, "DESTROYED", Math.min(vp.w - 40, Math.max(40, c0.x)), c0.y - 78, color, "800 12px Orbitron, 'Segoe UI', sans-serif");
+      break;
+    }
+    case "note": {
+      // Where a shot that hurt nobody ended: one word, briefly.
+      const e = f.ending;
+      const c0 = toScreen(cam, e.x, e.y);
+      ctx.font = "700 11px Orbitron, 'Segoe UI', sans-serif";
+      const text = e.label.toUpperCase();
+      const tw = ctx.measureText(text).width;
+      const x = Math.min(vp.w - 6 - tw / 2, Math.max(6 + tw / 2, c0.x));
+      // Above the burst, unless a tank's name tag is there: then just below it, in the ground (the outline keeps it readable).
+      const above = Math.max(18, c0.y - 18);
+      const clash = tanks.some((tk) => {
+        if (tk.health <= 0) return false;
+        const ts = toScreen(cam, tk.x, tk.y);
+        return Math.abs(ts.x - x) < tw / 2 + 28 && above > ts.y - 70 && above - 14 < ts.y + 6;
+      });
+      const y = Math.min(vp.h - 6, clash ? c0.y + 30 : above);
+      ctx.globalAlpha = Math.min(1, 2.5 * (1 - k));
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      outlined(ctx, text, x, y, e.kind === "blocked" ? "#bfe9ff" : "#d8d2f0", "700 11px Orbitron, 'Segoe UI', sans-serif");
+      break;
+    }
+  }
+  ctx.restore();
+}
+
 export function Battlefield(props: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -376,10 +627,10 @@ export function Battlefield(props: Props) {
   const drag = useRef<{ id: number; x: number; y: number; aim: DragAim } | null>(null);
   const tunnel = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   // Effects, driven by the events of the shot playing now.
-  const seen = useRef<{ sim: ShotSim | null; count: number }>({ sim: null, count: 0 });
+  const seen = useRef<{ sim: ShotSim | null; count: number; shooter: PlayerId | null; gems: number; ended: boolean }>({ sim: null, count: 0, shooter: null, gems: 0, ended: false });
   /** A fading trail behind each projectile of the current shot (a Scatter fan has several). */
-  const trail = useRef<Map<object, { x: number; y: number }[]>>(new Map());
-  const flashes = useRef<Flash[]>([]);
+  const trail = useRef<Map<object, { look: WeaponLook; pts: { x: number; y: number }[] }>>(new Map());
+  const fx = useRef<Fx[]>([]);
   const floaters = useRef<Floater[]>([]);
   const gemPops = useRef<GemPop[]>([]);
   /** Gems already popped, for the gem list they belong to. */
@@ -433,15 +684,29 @@ export function Battlefield(props: Props) {
       // Pick up what the shot did since last frame: trail, flashes, damage numbers.
       const sim = p.getSim();
       if (sim !== seen.current.sim) {
-        seen.current = { sim, count: 0 };
+        // Only a shot has projectiles from the start (a build or an edit settles ground, and has none).
+        seen.current = { sim, count: 0, shooter: sim ? shooterOf(sim) : null, gems: 0, ended: false };
         trail.current = new Map();
       }
       if (sim) {
         for (const e of sim.events.slice(seen.current.count)) {
-          if (e.kind === "explode" && e.radius > 0) flashes.current.push({ x: e.x, y: e.y, r: e.radius, start: now });
-          if (e.kind === "mound") flashes.current.push({ x: e.x, y: e.y, r: 14, start: now, dust: true });
-          if (e.kind === "split") flashes.current.push({ x: e.x, y: e.y, r: 7, start: now });
-          if (e.kind === "damage") floaters.current.push({ id: e.id, text: `−${e.amount}`, start: now, cause: e.cause });
+          if (e.kind === "explode" && e.radius > 0) {
+            const look = lookOf(burstWeapon(sim, e).id);
+            fx.current.push({ kind: "blast", x: e.x, y: e.y, r: e.radius, look, start: now, ms: FLASH_MS + look.rings * 180 });
+          }
+          if (e.kind === "mound") fx.current.push({ kind: "dust", x: e.x, y: e.y - 4, r: 18 + Math.min(14, Math.sqrt(e.cells) / 2), start: now, ms: 900 });
+          if (e.kind === "split") fx.current.push({ kind: "split", x: e.x, y: e.y, start: now, ms: 420 });
+          if (e.kind === "bore") fx.current.push({ kind: "bore", x0: e.x0, y0: e.y0, x1: e.x1, y1: e.y1, look: lookOf(sim.weapon.id), start: now, ms: 900 });
+          if (e.kind === "collapse") fx.current.push({ kind: "collapse", x: e.x, y: e.y, r: Math.min(40, Math.max(6, Math.sqrt(e.cells) * 1.2)), start: now, ms: 1100 });
+          if (e.kind === "land" && e.distance >= 3) {
+            const tank = p.world.tanks[e.id];
+            fx.current.push({ kind: "dust", x: tank.x, y: tank.y, r: 8, start: now, ms: 600 });
+          }
+          if (e.kind === "damage") {
+            floaters.current.push({ id: e.id, text: damageLabel(e).main, note: damageLabel(e).note, start: now, cause: e.cause });
+            fx.current.push({ kind: "hit", id: e.id, start: now, ms: 450 });
+          }
+          if (e.kind === "destroyed") fx.current.push({ kind: "flare", id: e.id, start: now, ms: 1400 });
         }
         seen.current.count = sim.events.length;
         // A gem whose cell has just been blown away pops: it's being collected. Gems already gone when this shot
@@ -459,26 +724,33 @@ export function Battlefield(props: Props) {
             near.gems.push({ x: gem.x, y: gem.y, value: gem.value });
             near.total += gem.value;
           } else {
-            gemPops.current.push({ gems: [{ x: gem.x, y: gem.y, value: gem.value }], total: gem.value, start: now });
+            gemPops.current.push({ gems: [{ x: gem.x, y: gem.y, value: gem.value }], total: gem.value, start: now, owner: seen.current.shooter });
           }
+          seen.current.gems += gem.value;
+        }
+        // A shot over that hurt nobody: one word where it ended.
+        if (sim.phase === "done" && !seen.current.ended) {
+          seen.current.ended = true;
+          const ending = seen.current.shooter !== null ? shotEnding(sim, seen.current.gems) : null;
+          if (ending) fx.current.push({ kind: "note", ending, start: now, ms: 1500 });
         }
         if (sim.shells.length > 0) {
           let sum = 0;
           for (const sh of sim.shells) {
-            let pts = trail.current.get(sh);
-            if (!pts) trail.current.set(sh, (pts = []));
-            pts.push({ x: sh.x, y: sh.y });
-            if (pts.length > TRAIL) pts.shift();
+            let tr = trail.current.get(sh);
+            if (!tr) trail.current.set(sh, (tr = { look: lookOf((sh.weapon ?? sim.weapon).id), pts: [] }));
+            tr.pts.push({ x: sh.x, y: sh.y });
+            if (tr.pts.length > Math.min(TRAIL, tr.look.length)) tr.pts.shift();
             sum += sh.x;
           }
           // The camera follows the middle of whatever is still flying.
           focus.current = sum / sim.shells.length;
         }
       }
-      flashes.current = flashes.current.filter((f) => now - f.start < FLASH_MS);
+      fx.current = fx.current.filter((f) => now - f.start < f.ms);
       floaters.current = floaters.current.filter((f) => now - f.start < FLOAT_MS);
       gemPops.current = gemPops.current.filter((f) => now - f.start < FLOAT_MS);
-      const effects = flashes.current.length > 0 || floaters.current.length > 0 || gemPops.current.length > 0;
+      const effects = fx.current.length > 0 || floaters.current.length > 0 || gemPops.current.length > 0;
 
       const wantsFollow = prefersFollow(vp, W, H);
       if (wantsFollow !== follow.current) {
@@ -613,14 +885,15 @@ export function Battlefield(props: Props) {
         drawLabel(ctx, top.x, top.y, (p.names ?? NAMES)[tank.id], tank.health, color, t.text, tank.id === p.active);
       }
 
-      // Each projectile and a short fading trail.
-      for (const pts of trail.current.values()) {
+      // Each projectile and a short fading trail, in its weapon's own colour, width and length.
+      ctx.lineCap = "round";
+      for (const { look, pts } of trail.current.values()) {
+        ctx.strokeStyle = look.trail;
+        ctx.lineWidth = look.width;
         for (let i = 1; i < pts.length; i++) {
           const a = toScreen(next, pts[i - 1].x, pts[i - 1].y);
           const b = toScreen(next, pts[i].x, pts[i].y);
-          ctx.strokeStyle = t.orange;
-          ctx.globalAlpha = (i / pts.length) * 0.7;
-          ctx.lineWidth = 2;
+          ctx.globalAlpha = (i / pts.length) * 0.75;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
@@ -630,10 +903,11 @@ export function Battlefield(props: Props) {
       ctx.globalAlpha = 1;
       for (const shell of sim?.shells ?? []) {
         if (shell.bore) continue; // underground
+        const look = lookOf((shell.weapon ?? sim!.weapon).id);
         const sp = toScreen(next, shell.x, shell.y);
         // Above the top of the view: a marker on the top edge, so it's never lost.
         if (sp.y < 0 && sp.x > -4 && sp.x < w + 4) {
-          ctx.fillStyle = t.orange;
+          ctx.fillStyle = look.trail;
           ctx.beginPath();
           ctx.moveTo(sp.x, 3);
           ctx.lineTo(sp.x - 6, 12);
@@ -641,35 +915,11 @@ export function Battlefield(props: Props) {
           ctx.closePath();
           ctx.fill();
         }
-        ctx.fillStyle = "#fff6e0";
-        ctx.shadowColor = t.orange;
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, shell.frag !== undefined ? Math.max(1.8, 1.4 * s) : Math.max(2.5, 2 * s), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        drawHead(ctx, sp.x, sp.y, shell.vx, shell.vy, look, Math.max(1, s));
       }
 
-      // Blast flashes: a quick bright disc the size of the crater, fading out.
-      for (const f of flashes.current) {
-        const k = (now - f.start) / FLASH_MS;
-        const c0 = toScreen(next, f.x, f.y);
-        const r = f.r * s * (p.reducedMotion ? 1 : 0.55 + 0.6 * k);
-        const g = ctx.createRadialGradient(c0.x, c0.y, 0, c0.x, c0.y, Math.max(1, r));
-        if (f.dust) {
-          g.addColorStop(0, `rgba(226, 196, 150, ${0.85 * (1 - k)})`);
-          g.addColorStop(0.5, `rgba(150, 110, 70, ${0.6 * (1 - k)})`);
-          g.addColorStop(1, "rgba(90, 64, 40, 0)");
-        } else {
-          g.addColorStop(0, `rgba(255, 246, 224, ${0.95 * (1 - k)})`);
-          g.addColorStop(0.45, `rgba(255, 138, 0, ${0.75 * (1 - k)})`);
-          g.addColorStop(1, "rgba(255, 43, 214, 0)");
-        }
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(c0.x, c0.y, Math.max(1, r), 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Shot effects, oldest first: blasts, dust, tunnels, crumbling ground, hits, flares, endings.
+      for (const f of fx.current) drawFx(ctx, f, now - f.start, next, vp, p.reducedMotion, p.world.tanks, t);
 
       // Collected gems rise from where each was; each group gets one "+total" just above its highest gem.
       for (const f of gemPops.current) {
@@ -686,7 +936,8 @@ export function Battlefield(props: Props) {
           top = Math.min(top, gp.y);
           mid += gp.x / f.gems.length;
         }
-        const label = `+${f.total}`;
+        // Who collected them, in words (their colour too, never alone).
+        const label = f.owner !== null ? `+${f.total} ${(p.names ?? NAMES)[f.owner]}` : `+${f.total}`;
         const single = f.gems.length === 1;
         ctx.font = "800 13px Orbitron, 'Segoe UI', sans-serif";
         ctx.textAlign = single ? "left" : "center";
@@ -698,6 +949,13 @@ export function Battlefield(props: Props) {
         ctx.strokeText(label, lx, ly);
         ctx.fillStyle = GEM_COLOURS.fill;
         ctx.fillText(label, lx, ly);
+        if (f.owner !== null) {
+          // An underline in the collector's colour.
+          const tw = ctx.measureText(label).width;
+          const ux = single ? lx : lx - tw / 2;
+          ctx.fillStyle = t.players[f.owner];
+          ctx.fillRect(ux, ly + 8, tw, 2);
+        }
       }
       ctx.globalAlpha = 1;
 
@@ -709,15 +967,30 @@ export function Battlefield(props: Props) {
         const sp = toScreen(next, tank.x, tank.y - TANK_H);
         const rise = p.reducedMotion ? 0 : 22 * k;
         ctx.globalAlpha = Math.min(1, 2.2 * (1 - k));
-        ctx.font = "800 14px Orbitron, 'Segoe UI', sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(8, 6, 18, 0.9)";
-        const y = sp.y - 40 - rise - stack[f.id] * 16;
-        ctx.strokeText(f.text, sp.x, y);
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "rgba(8, 6, 18, 0.92)";
+        const y = sp.y - 40 - rise - stack[f.id] * 20;
+        // The cause in words beside the number: "−30 Direct hit", "−6 Fall".
+        ctx.font = "800 16px Orbitron, 'Segoe UI', sans-serif";
+        const nw = ctx.measureText(f.text).width;
+        ctx.font = "700 10px Orbitron, 'Segoe UI', sans-serif";
+        const cw = f.note ? ctx.measureText(f.note.toUpperCase()).width + 5 : 0;
+        const x0 = Math.min(w - 4 - (nw + cw) / 2, Math.max(4 + (nw + cw) / 2, sp.x)) - (nw + cw) / 2;
+        ctx.textAlign = "left";
+        ctx.font = "800 16px Orbitron, 'Segoe UI', sans-serif";
+        ctx.strokeText(f.text, x0, y);
         ctx.fillStyle = f.cause === "fall" ? t.orange : "#fff6e0";
-        ctx.fillText(f.text, sp.x, y);
+        ctx.fillText(f.text, x0, y);
+        if (f.note) {
+          ctx.font = "700 10px Orbitron, 'Segoe UI', sans-serif";
+          ctx.lineWidth = 3;
+          ctx.strokeText(f.note.toUpperCase(), x0 + nw + 5, y - 2);
+          ctx.fillStyle = f.cause === "direct" ? "#fff6e0" : t.orange;
+          ctx.fillText(f.note.toUpperCase(), x0 + nw + 5, y - 2);
+        }
         stack[f.id]++;
       }
       ctx.globalAlpha = 1;
