@@ -14,6 +14,7 @@ import { ChessIcon } from "./ChessIcon";
 import { SpadesIcon } from "./SpadesIcon";
 import { ChromaIcon } from "./ChromaIcon";
 import { PoolIcon } from "./PoolIcon";
+import { BlastRadiusIcon } from "./BlastRadiusIcon";
 import "./GameIcons.css";
 
 interface IconProps {
@@ -36,6 +37,7 @@ const icons: Record<string, ComponentType<IconProps>> = {
   spades: SpadesIcon,
   chroma: ChromaIcon,
   pool: PoolIcon,
+  "blast-radius": BlastRadiusIcon,
 };
 
 interface GameIconProps extends IconProps {

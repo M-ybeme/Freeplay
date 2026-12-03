@@ -305,3 +305,45 @@
   72% { transform: none; opacity: 0; }
   86%, 100% { transform: none; opacity: 1; }
 }
+
+/* ---------- Blast Radius: the barrel kicks, the shell flies its arc and bursts in the crater ---------- */
+
+[data-attract] .gi-br-barrel {
+  animation: gi-br-barrel 3s ease-out both;
+}
+
+[data-attract] .gi-br-shell {
+  animation: gi-br-shell 3s linear both;
+}
+
+[data-attract] .gi-br-burst {
+  animation: gi-br-burst 3s ease-out both;
+}
+
+@keyframes gi-br-barrel {
+  0%, 10% { transform: none; }
+  13% { transform: translate(-1.2px, 1.2px); }
+  24%, 100% { transform: none; }
+}
+
+/* Translates trace the dashed arc from the muzzle (13,14) to the crater (24.5,26);
+   the shell rests at the top of the arc. */
+@keyframes gi-br-shell {
+  0% { transform: none; opacity: 1; }
+  6% { transform: none; opacity: 0; }
+  8% { transform: translate(-5.9px, 3px); opacity: 0; }
+  11% { transform: translate(-5.9px, 3px); opacity: 1; }
+  20% { transform: translate(-2.9px, -0.75px); }
+  29% { transform: none; }
+  38% { transform: translate(2.8px, 5.25px); }
+  47% { transform: translate(5.6px, 15px); opacity: 1; }
+  49% { transform: translate(5.6px, 15px); opacity: 0; }
+  84% { transform: none; opacity: 0; }
+  96%, 100% { transform: none; opacity: 1; }
+}
+
+@keyframes gi-br-burst {
+  0%, 46% { transform: scale(0.3); opacity: 0; }
+  52% { transform: scale(1.15); opacity: 1; }
+  76%, 100% { transform: scale(1.4); opacity: 0; }
+}
