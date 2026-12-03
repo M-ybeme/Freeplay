@@ -16,6 +16,33 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `862ca89` — Blast Radius: accessibility and usability pass (Phase 7f)
+
+- From 621 to 820 px wide (Fold open, portrait tablet), the one-row controls
+  didn't fit. The angle group overflowed its column, so the power − covered
+  "turn barrel right" (usable area 9×0 px at 690 wide), and the slider fell
+  to 0 px and 42 px. Columns are now never narrower than their buttons; in
+  that range the weapon button uses its narrow form and the slider goes, as
+  on phones (− / + and dragging set power). Battlefield size is identical on
+  all 13 viewports.
+- Screen readers: gem counts and wind are now spoken (they were in
+  `aria-label`s on plain elements, which are ignored). The angle and power
+  readouts no longer announce every drag frame (27 per second); the aim is
+  said once, 0.7 s after it settles, on your own turn only. Health reads
+  "100 health". The weapon button, shop item and P1/P2 view buttons are
+  named by their visible words first, so voice control works.
+- At match end, focus moves to Rematch instead of falling to the page.
+- Contrast: an unavailable weapon's reason (3.6:1) and a destroyed player's
+  name (2.7:1) are now at full contrast; unavailable rows are marked with a
+  dashed border instead of being dimmed.
+- Help lists the Shop's keys.
+- Verified: a keyboard-only match from settings to Rematch on three layouts;
+  axe-core WCAG 2.2 AA clean in 7 states on 4 viewports; no animation with
+  reduced motion; full suite, 7c and 7e checks pass. Remaining issues, with
+  severities, are in `docs/blast-radius-7f-accessibility.md`. The main ones:
+  no real screen-reader or physical-device run yet (Phase 8b), and the
+  shell's endless "Free play" blink.
+
 ## `79e145d` — Blast Radius: restrained shot feedback per weapon (Phase 7d)
 
 - Each weapon reads differently without the status line: Mortar orange
