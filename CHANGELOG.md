@@ -16,6 +16,11 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `80cd0b7` — Blast Radius plan: track the 42px tablet power slider in 7f
+
+- 7e approved. The 768×1024 portrait power slider (42px wide; its − and +
+  are 44px) is now an explicit 7f item, so it isn't lost before v1.0.
+
 ## `3ea349b` — Blast Radius: bigger battlefield on landscape phones and open Folds (Phase 7e)
 
 - Built before 7d by ruling: field size on constrained screens first.
