@@ -16,6 +16,25 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `b167391` — Blast Radius: v1.0 plan for Phases 7 and 8
+
+- `docs/blast-radius-v1-plan.md`: the approved scope for the last two
+  phases before v1.0. Phase 7 is presentation, clarity and UX, in six
+  increments: solo wording and game state, How to play and tips,
+  weapon/shop clarity, feedback, mobile layout, accessibility. Phase 8 is
+  release verification: a repeatable test suite, a human-style
+  play-through checklist, an exploit sweep and a readiness report.
+- It records the baseline: 9 viewports, no overflow or errors.
+- Main gaps:
+  - no in-game explanation;
+  - hover-only weapon and shop descriptions;
+  - "Player 2" wording in solo play;
+  - a 230×115 battlefield at 568×320.
+- First test-timeout profile: 35 tests over 2.5 s under parallel load
+  against Vitest's default 5 s timeout. No assertion failures found.
+- No gameplay additions. Deferred features are listed. No v1.0 tag
+  until the readiness report is approved.
+
 ## `db65e56` — Blast Radius: difficulty curve (Phase 6f)
 
 - `profile(level)` hand noise (angle and power) now eases off as
