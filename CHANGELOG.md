@@ -16,6 +16,45 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `3ea349b` — Blast Radius: bigger battlefield on landscape phones and open Folds (Phase 7e)
+
+- Built before 7d by ruling: field size on constrained screens first.
+- **Why the field was small:** it keeps the world's 2:1 shape, so in
+  short landscape it was held back by *width*: the shell's side padding
+  (~44px a side) plus a 15rem control column. The column was also taller
+  than the screen at 568x320 and 882x344, leaving Ready/Fire partly under
+  the footer until the page scrolled (now fixed).
+- **Phones on their side (≤440px tall):** column 14.5rem (the weapon/Shop
+  cell 4.75rem, so "45° ▶" still fits between 44px arrows); the play area
+  reaches 14px into the panel's side padding; height counted down to the
+  footer; HUD tiles on two lines; the phase strip left out (as it already
+  was at 371–440px). At 371–440px the status line moves under the controls
+  so the field takes the full height.
+- **Open Fold landscape (aspect < 1.3, 441–760px tall):** controls below
+  the field instead of beside it; the field gets the height to the footer.
+- **End panel** tighter in landscape ≤800px tall, so Rematch is above the
+  footer (830x690, and 1024x768 where it was already cut off).
+- Battlefield, battle view, before → after (share of the screen):
+
+  | Viewport | Before | After |
+  | --- | --- | --- |
+  | 568×320 | 230×115 · 14.6% | 266×133 · 19.5% |
+  | 640×360 | 302×151 · 19.8% | 338×169 · 24.8% |
+  | 812×375 | 392×196 · 25.2% | 510×255 · 42.7% |
+  | 882×344 | 342×171 · 19.3% | 379×190 · 23.7% |
+  | 830×690 | 540×270 · 25.5% | 648×324 · 36.7% |
+
+  Portrait phones, Fold cover, 690×830, tablets and desktop unchanged.
+  The 7e plan's 30% at 568×320 wasn't forced: past this, the column's
+  44px controls or the 2:1 shape would have to give.
+- Unchanged: physics, aiming sensitivity (the same drag gives 45°/55 →
+  43°/84 on all 13 layouts), terrain, weapons, aspect ratio, camera.
+  Taps land on the field within 2–6px of where they're made (dev-tool
+  crater check) on every layout.
+- Known, left for 7f: the power slider is 42px wide on a 768×1024 tablet
+  (its − and + buttons are 44px). Minor, accepted for v1.0: an unfired
+  weapon choice resets on reload.
+
 ## `f7644c4` — Blast Radius: weapon picker and clearer shop (Phase 7c)
 
 - **Weapon picker:** the weapon button opens a sheet of all six weapons.
