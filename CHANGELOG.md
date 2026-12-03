@@ -16,6 +16,41 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `db65e56` — Blast Radius: difficulty curve (Phase 6f)
+
+- `profile(level)` hand noise (angle and power) now eases off as
+  `weak ** 1.2`, not 6a's `weak ** 1.5`. The steeper curve left levels 9
+  and 10 almost the same player: L10 v L9 won 49% on two different
+  72-match seed sets. With 1.2 it wins 58%.
+- `ai-report.test.ts` "Phase 6f report" plays 72 matches per row (6 maps
+  × 6 seeds × both seats):
+  - Each level against the one below: 54, 64, 60, 44, 57, 53, 65, 58,
+    58% (L2…L10).
+  - Each level against two below: 57–76%.
+  - L10 v L1: 99%. L5 v L1: 81%.
+  - No self-kills beyond 1 in 2,800 turns, no fallback shots at any
+    level, and self-damage ≤ 0.1 a turn.
+  - L10 isn't unbeatable: the Turtle wins 44 of 72 against it.
+- Not met: the plan's "each level beats the one below ≥ 55%".
+  - Adjacent levels differ little, and these short matches (5–9 turns,
+    seat-dominated) swing about 8% on any small change. L5 v L4 moved
+    from 44% to 53% when only the number of places L5 compares at
+    deployment changed.
+  - The curve shows two levels apart, where every pair wins 57% or more.
+    Tuning each adjacent pair to 55% would be fitting noise.
+- New `aiCurve.test.ts` checks the ends on every map from both seats:
+  - L10 beats L1 at least 11 times out of 12.
+  - L1 always fires a planned shot the match accepts, and never
+    destroys itself.
+- Test upkeep from the new hand curve and 6e's deployments:
+  - The reliability test now needs Spike below Mortar in 4 of 6 seeds,
+    not 5.
+  - The sealed-in test now only requires that the first shot gets
+    nothing through.
+  - The six-match computer-against-computer test gets a 60 s timeout.
+- Under heavy machine load, parallel runs of the full suite still time
+  out a few 5 s tests across games. Each passes on its own.
+
 ## `e350d89` — Blast Radius: computer round 0 deployment (Phase 6e)
 
 - New `deployAi.ts`. The computer chooses where to set up and what, if
