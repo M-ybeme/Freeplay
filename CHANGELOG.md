@@ -16,6 +16,27 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `4a7637d` — Blast Radius: v1.0 release candidate (Phase 8c)
+
+- The 8b mid-flight reload defect now has a permanent browser regression:
+  `npm run test:browser`. It builds the app and serves `dist` with Vite's
+  own preview server, then drives the installed Chrome or Edge through
+  `playwright-core` (a dev dependency; no browser download, no React test
+  framework). It checks a person's shot, a computer's shot, and a
+  match-ending shot each way, counting rounds, turns and win/loss records
+  exactly once. It was proven against the pre-fix code, where it fails 5
+  checks.
+- The Round 0 reload behaviour was verified and reclassified from Cosmetic
+  to Minor. Before Ready, a reload loses the draft: in solo it also starts
+  a new battlefield; in two-player, Player 2's draft is lost and Player 1's
+  orders are kept. Not fixed for v1.0.
+- The Home card no longer says "(In development: battlefield sandbox.)".
+- `docs/blast-radius-v1.0-release.md` holds the release summary, final
+  verification, known issues, how to run the release candidate on the
+  Fold and the PC (Wi-Fi, or USB port forwarding for install and offline),
+  the proposed tag `blast-radius-v1.0.0` and the Go/No-Go conditions. No tag
+  and no release yet.
+
 ## `34fd88f` — Blast Radius: gameplay and device verification (Phase 8b)
 
 - **Fixed a reload exploit.** A shot or build was saved only when it
