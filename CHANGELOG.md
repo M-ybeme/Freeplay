@@ -16,6 +16,50 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `e350d89` — Blast Radius: computer round 0 deployment (Phase 6e)
+
+- New `deployAi.ts`. The computer chooses where to set up and what, if
+  anything, to spend its 8 starting gems on. It works from its
+  Observation only, on a copy of the untouched field, and its orders go
+  through the match's own `applyOrders` check, as a person's draft does.
+- It can't see the enemy's setup, so it guesses three spots across the
+  enemy's territory. A place scores its own best shot at those spots
+  minus the enemy's best shot back (exact aim, no wind: it measures the
+  ground, not luck).
+- On the best place it tries kits:
+  - Keep the gems, one structure, one premium round, or a structure and
+    a round.
+  - A structure is worth the reply it keeps off over `BUILD_TURNS`, as in
+    battle.
+  - A round is worth its best shot beyond a basic shell's.
+  - Every gem spent costs what a kept gem is worth (`gemWorth`), so it
+    keeps the gems unless something measurably pays.
+- New profile fields: `deploySpots` 0,0,3,3,4,4,5,5,6,6 by level, and
+  `deployKits` from L4. Levels 1–2 still set up where they stand.
+  `profile6a` and the baselines are unchanged.
+- The page plans it in slices (`runSliced`, now shared with
+  `planTurnSliced`), so it can be abandoned like a turn.
+- The search is 60% of the battle probe budget, with kits only on the
+  best place. The full budget took over 5 s at L10 under 6× CPU
+  throttling and hit the time guard. The trimmed search's worst is
+  3.6 s, never cut short, with no frame over 50 ms.
+- Against the simple deployment at the same battle level (6 maps × 3
+  seeds × both seats):
+  - L5: 18–18, health margin +136.
+  - L10: 25–11, health margin +555.
+  - The full budget scored 20–16 at L5. That was given up for phone
+    speed.
+- Kits at L10: keep 14, Heavy Mortar 8, earthwork 4, earthwork+Heavy
+  Mortar 3, wall+Heavy Mortar 4, wall 2, bunker 1. `deployAi.test.ts`
+  checks:
+  - Every map and seat gives valid orders.
+  - Levels 1–2 are unchanged.
+  - No kit is chosen in more than 60% of L5+L10 setups, and it keeps
+    its gems in some.
+  - Plans are deterministic, and sliced plans match blocking ones.
+- One 6d test now expects a premium round to open a sealed enemy, not a
+  battle purchase: from 6e that round is often bought in round 0.
+
 ## `9e2b40c` — Blast Radius: computer player economy (Phase 6d)
 
 - Each turn the computer can now attack, fire a premium round it holds,
