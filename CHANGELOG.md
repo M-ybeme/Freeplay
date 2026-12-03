@@ -16,6 +16,48 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `9e2b40c` — Blast Radius: computer player economy (Phase 6d)
+
+- Each turn the computer can now attack, fire a premium round it holds,
+  buy a round and fire it, fire at a visible gem deposit (mining), or
+  build a fortification, and it saves its gems if nothing is worth more.
+  Every option goes on one damage scale. A gem is worth 1.5 damage points,
+  scaled by the turns left and halved at 16+ held. A bought round's price
+  is charged the same way, and a structure counts as the enemy's best
+  reply prevented, over 1.5 turns, minus its price. Using a mechanic
+  earns no bonus.
+- Still `profile(level)`, with no separate economic AI. Mining targets
+  run 0,0,1,1,2,2,3,3,4,4 by level, buying starts at L3, and build
+  options run 0,0,0,0,1,1,2,2,3,3. The computer plans from its
+  Observation only, through the same buy/build/fire validators as a
+  person. Planning is deterministic, sliced and cancellable, as before.
+- Mining shots are gated by the weapon's crater, not a 6-pixel miss,
+  because deposits are buried: with the old gate the computer never
+  mined. The haul is measured by playing the shot out.
+- A round is bought only for cover a basic shell can't get through, or
+  for a kill no basic shot makes. At L5, buying to break the thin crust
+  over a hollow cost 37 net over two turns against the Brawler. With the
+  rule, the four tactical positions sum to 190 net, against 157 for 6a.
+- Measured, not forced: in the "low health, bunkered enemy" position the
+  computer weighs building and declines. The enemy's exact-aim reply
+  still kills through the bunker's port at 30 health, and at full
+  health a bunker takes only 1–7 off it. `aiEconomy.ts` holds nine
+  controlled positions, and `aiEconomy.test.ts` asserts what each level
+  does in them.
+- Whole matches (6 maps × 2 seeds × both seats, `ai-report.test.ts`,
+  "Phase 6d report"):
+  - Against the same level with no economy: 12-12 at every level. Seat
+    decides these short matches (L10 ends in about 4 turns).
+  - Against the Turtle: rounds bought on 6–18% of turns (L4–L10).
+  - Bunkers built on 1–3% of turns at L6+.
+  - Mining almost never happens: deposits are rarely visible in matches
+    that short.
+  - L10 plans in 96 ms on average on desktop (124 ms at most).
+- Phone, 6× CPU throttling, sliced planning:
+  - Worst turn: 707 ms wall (L10, "cover" position).
+  - No frame over 50 ms (worst 34.7 ms).
+  - The sliced plan matched the blocking plan in every run.
+
 ## `09b5ca0` — Blast Radius: solo mode against the computer (Phase 6c)
 
 - New-match settings gain "1 player / 2 players" and, in 1-player mode, a
