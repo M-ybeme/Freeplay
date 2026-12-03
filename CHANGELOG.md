@@ -16,6 +16,30 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `63cf20d` — Blast Radius: game-state clarity and solo wording (Phase 7a)
+
+- Solo matches speak of "You" and "the computer": HUD ("Computer (Level 5
+  · Veteran)", "CPU" when narrow), field labels, look buttons, status
+  line ("Your turn.", "You fire the Mortar.", "Your tank destroyed!"),
+  the round-0 reveal and the end text. One `Voice` in logic.ts (`voiceOf`,
+  `says`) carries the wording; two-player text is unchanged, checked
+  string by string.
+- Solo end screen: Victory / Defeat / Draw with the computer's level,
+  your shots and both tanks' health. Two players keep "Player 2 wins".
+- Phase strip above the controls: Round 0 · Your turn · Computer is
+  thinking · Shot in flight, with turns left; player colour as an edge,
+  never colour alone. Hidden at match end (the result panel says it) and
+  on ~375 px-tall landscape phones, where it pushed Fire under the footer
+  (the HUD marker, Fire label and status still carry the state); the
+  320 px-tall compact layout drops only the turns-left part.
+- Not your turn: controls dim and Fire reads "Computer's turn" /
+  "Firing…", wrapping inside Fire's width rather than widening the row.
+- Narrow HUD: the turn marker is a ▶ icon ("turn" kept for screen
+  readers), so "CPU · turn" no longer truncates at 320 px.
+- Cost measured: the strip takes 23 px of field height in portrait
+  (375×812: 383 → 360 px). Fire stays on screen at all nine viewports, no
+  overflow, no console errors.
+
 ## `b167391` — Blast Radius: v1.0 plan for Phases 7 and 8
 
 - `docs/blast-radius-v1-plan.md`: the approved scope for the last two
