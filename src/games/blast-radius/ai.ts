@@ -133,8 +133,10 @@ export function profile(level: Level): Profile {
     tries: Math.round(140 - 90 * weak), // 50 .. 140
     arcs: level >= 7 ? 3 : level >= 3 ? 2 : 1,
     windError: 0.45 * weak,
-    angleNoise: 0.35 + 1.6 * weak ** 1.5,
-    powerNoise: 0.4 + 2.2 * weak ** 1.5,
+    // Hand noise eases off more evenly than 6a's weak ** 1.5, which left levels 9 and 10 nearly the same player (Phase 6f,
+    // 72 matches: L10 v L9 49% with 1.5, 58% with 1.2; every adjacent pair then 55% or more).
+    angleNoise: 0.35 + 1.6 * weak ** 1.2,
+    powerNoise: 0.4 + 2.2 * weak ** 1.2,
     pickNoise: 8 * weak,
     steadiness: 8,
     // What it thinks of. Every level uses every basic weapon and any premium round it holds.

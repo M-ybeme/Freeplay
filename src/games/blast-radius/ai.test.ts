@@ -229,7 +229,8 @@ describe("plans", () => {
       const steady = planTurn(obs, { ...profile(10), angleNoise: 0, powerNoise: 0, windError: 0 }, 3);
       expect(steady.candidates.every((c) => c.reliability === 1)).toBe(true);
     }
-    expect(spikeLess).toBeGreaterThanOrEqual(5);
+    // Most of the time, not always: which shots get played out moves with the hand (6f's hand curve: 4 of 6 at L4, 6 at L3).
+    expect(spikeLess).toBeGreaterThanOrEqual(4);
   });
 
   it("only fire premium rounds they hold, and never the Dirt Bomb as an attack", () => {
@@ -255,7 +256,7 @@ describe("whole matches", () => {
 
   it("computer against computer, on every kind of map, end and replay", () => {
     PRESETS.forEach((preset, i) => check(playMatch({ seed: 400 + i, preset, bots: [aiBot(((i * 3) % 10) + 1 as Level), aiBot(((i * 7 + 4) % 10) + 1 as Level)], botSeed: i })));
-  });
+  }, 60_000); // six whole matches, each with two planned deployments (Phase 6e): over 5 s
 
   it("under older rules too: classic, three weapons, the shop without deployment", () => {
     for (const id of [1, 3, 5] as const) check(playMatch({ seed: 90 + id, preset: "rolling", rules: rulesFor(id), bots: [aiBot(6), aiBot(6)], botSeed: id }));
@@ -272,8 +273,9 @@ describe("whole matches", () => {
     const mine = r.turns.filter((t) => t.player === 0);
     expect(mine.every((t) => t.taken === 0 && t.plan.expected?.taken === 0)).toBe(true);
     // At first nothing it can fire gets through. (From Phase 6d it fires a premium round to dig at the seal, bought then
-    // or, from 6e, in round 0, and is through by its third shot; before, it took four turns of basic shells.)
-    expect(mine.slice(0, 2).every((t) => t.dealt === 0 && t.plan.expected?.dealt === 0)).toBe(true);
+    // or, from 6e, in round 0: here a Heavy Mortar bought in round 0 is through on the second shot; before 6d, basic
+    // shells took four turns.)
+    expect(mine[0].dealt === 0 && mine[0].plan.expected?.dealt === 0).toBe(true);
     expect(mine.some((t) => !["mortar", "spike", "scatter"].includes(t.plan.action.weapon))).toBe(true);
     expect(r.match.winner).toBe(0);
   });

@@ -480,3 +480,51 @@ describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6e report", () => {
     out("Phase 6e: deployment, 6 maps x 3 seeds x both seats (W-L-D for the full deployment)", rows);
   }, 3_600_000);
 });
+
+describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6f report", () => {
+  /** `a` against `b` on every map, three seeds, both seats: a's wins, losses, draws, and per-match sanity for a. */
+  function ladder(a: Bot, b: Bot) {
+    let w = 0;
+    let l = 0;
+    let d = 0;
+    let selfKills = 0;
+    let selfDamage = 0;
+    let turns = 0;
+    let fallbacks = 0;
+    const lengths: number[] = [];
+    for (const preset of PRESETS) {
+      for (const [i, seed] of [101, 202, 303, 404, 505, 606].entries()) {
+        for (const seat of [0, 1] as const) {
+          const r = playMatch({ seed, preset, bots: seat === 0 ? [a, b] : [b, a], botSeed: i + 1 });
+          const win = r.match.winner;
+          if (win === seat) w += 1;
+          else if (win === "draw" || win === null) d += 1;
+          else l += 1;
+          lengths.push(r.match.turnNumber);
+          for (const t of r.turns) {
+            if (t.player !== seat) continue;
+            turns += 1;
+            selfDamage += t.taken;
+            if (t.plan.fallback) fallbacks += 1;
+          }
+          if (win !== seat && r.match.tanks.find((t) => t.id === seat)!.health <= 0 && r.turns.at(-1)?.player === seat) selfKills += 1;
+        }
+      }
+    }
+    return { w, l, d, n: w + l + d, selfKills, selfDamage, turns, fallbacks, len: avg(lengths) };
+  }
+  const row = (name: string, r: ReturnType<typeof ladder>) =>
+    `${name}: ${r.w}-${r.l}-${r.d} (${pct(r.w, r.n)}); self-kills ${r.selfKills}, self-damage ${f1(r.selfDamage / Math.max(1, r.turns))}/turn, fallback shots ${r.fallbacks}/${r.turns}; length ${f1(r.len)}`;
+
+  it("the difficulty curve: each level against the one below, L10 against L1, and the archetypes", () => {
+    const rows: string[] = [];
+    for (let level = 2; level <= 10; level++) rows.push(row(`L${level} v L${level - 1}`, ladder(aiBot(level as Level), aiBot((level - 1) as Level))));
+    // Adjacent levels differ little, and these short matches swing ~8% on any small change (measured: L5 comparing 3
+    // places at deployment instead of 4 moved L5 v L4 from 44% to 53%). Two levels apart shows the curve.
+    for (let level = 3; level <= 10; level++) rows.push(row(`L${level} v L${level - 2}`, ladder(aiBot(level as Level), aiBot((level - 2) as Level))));
+    rows.push(row("L10 v L1", ladder(aiBot(10), aiBot(1))));
+    rows.push(row("L5 v L1", ladder(aiBot(5), aiBot(1))));
+    for (const base of [TURTLE, BRAWLER, RANDOM]) for (const level of [1, 5, 10] as Level[]) rows.push(row(`L${level} v ${base.name}`, ladder(aiBot(level), base)));
+    out("Phase 6f: difficulty curve (6 maps x 6 seeds x both seats; W-L-D for the first named)", rows);
+  }, 3_600_000);
+});
