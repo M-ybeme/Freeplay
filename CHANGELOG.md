@@ -16,6 +16,37 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `bc5dd8c` — Blast Radius: How to play and first-match tips (Phase 7b)
+
+- How to play: a native `<dialog>` opened with `showModal()`, so focus
+  moves in, the page behind is inert, Esc or the backdrop closes it and
+  focus returns to the opener. Nine collapsible sections (Winning, Round 0,
+  Aiming and firing, Basic weapons, Premium weapons, Gems and mining, Shop
+  and fortifications, One player or two, Controls), with Winning open.
+  Weapon and shop entries, prices, holding limits, starting gems and the
+  turn limit come from the match's own rules (HowToPlay.test.tsx renders
+  it and checks them against the data); sections a match's rules don't
+  have are left out.
+- Opened from a 44 px ? button laid over the field's top-right corner
+  (every layout, no height taken) or How to play in the settings. Game
+  keys are ignored while it's open; the computer's turn carries on behind it.
+- Four first-match tips (Round 0, aiming, gems on your second turn, the
+  shop), one at a time, laid over the field's sky. Only while a person is
+  deploying or aiming: never during a shot, the computer's turn or the
+  2-player cover screen. Each is done once dismissed (✕) or once its
+  moment passes (you fired, left the shop, pressed Ready); stored per
+  device as `freeplay:blast-radius:tips`. "Show tips again" in the dialog
+  clears them. Nothing auto-opens on a first visit.
+- Compact landscape (568×320): the field is 230×115, so a tip spans its
+  width (covering the ? until dismissed; How to play in the settings still
+  works). Everywhere else it leaves the ? clear.
+- Measured: 51 browser checks across nine viewports (dialog fits on
+  screen and scrolls inside itself, Fire unmoved from 7a, no overflow, no
+  console errors; reduced motion drops the dialog animation).
+- Known: the test-on-edit hook stops the suite at 30 s, but the full suite
+  takes ~55 s, so it reports a failure on every source edit. Not changed
+  here.
+
 ## `63cf20d` — Blast Radius: game-state clarity and solo wording (Phase 7a)
 
 - Solo matches speak of "You" and "the computer": HUD ("Computer (Level 5
