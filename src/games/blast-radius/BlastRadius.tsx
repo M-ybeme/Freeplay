@@ -6,7 +6,7 @@ import type { FortId } from "./fortify";
 import { heldIn, territory } from "./deploy";
 import { weaponIn } from "./rules";
 import type { PlayerId } from "./tanks";
-import { NAMES, endedOnTime, type PresetChoice, type TerrainEdit } from "./logic";
+import { NAMES, endedOnTime, turnsLeft, voiceOf, type PresetChoice, type TerrainEdit } from "./logic";
 import { MAX_WIND } from "./shot";
 import { PRESETS, PRESET_INFO, REINFORCED, ROCK, SOIL } from "./terrain";
 import { LEVEL_NAME, useBlastRadius } from "./useBlastRadius";
@@ -395,11 +395,45 @@ export function BlastRadius() {
   };
 
   const winnerClass = m.winner === 0 ? " br-over--p1" : m.winner === 1 ? " br-over--p2" : "";
+  // Solo matches speak of "you" and the computer; two-player matches of Player 1 and Player 2.
+  const v = voiceOf(m);
+  const cpu = g.opponent?.player ?? null;
+  const longName = (id: PlayerId) => (id === cpu ? `Computer (Level ${g.opponent!.level} · ${LEVEL_NAME(g.opponent!.level)})` : v.label[id]);
   const lookButton = (id: 0 | 1) => (
-    <button type="button" className={`fp-btn fp-btn--secondary br-look br-look--p${id + 1}`} aria-label={`View ${NAMES[id]}`} onClick={() => lookAt(id)}>
-      {SHORT[id]}
+    <button type="button" className={`fp-btn fp-btn--secondary br-look br-look--p${id + 1}`} aria-label={`View ${v.you === null ? NAMES[id] : id === v.you ? "your tank" : "the computer's tank"}`} onClick={() => lookAt(id)}>
+      {v.you === null ? SHORT[id] : v.short[id]}
     </button>
   );
+  // Where the match stands, in a word or two: the phase strip above the controls.
+  const theirs = cpu !== null && m.turn === cpu;
+  const left = turnsLeft(m);
+  const stage =
+    g.phase === "deploy"
+        ? deploying === null && cpu !== null ? "Round 0 · Computer is deploying" : "Round 0 · Deployment"
+        : g.phase === "shot"
+          ? "Shot in flight"
+          : g.phase === "think"
+            ? "Computer is thinking"
+            : v.you === m.turn
+              ? "Your turn"
+              : theirs
+                ? "Computer's turn"
+                : `${NAMES[m.turn]}'s turn`;
+  const stageOwner = g.phase === "deploy" ? null : m.turn;
+  const turnsNote = left !== null && g.phase !== "deploy" ? `${left} ${left === 1 ? "turn" : "turns"} left` : "";
+  // While it isn't a person's turn, Fire says why instead.
+  const fireCap = aiming ? "Fire" : g.phase === "shot" ? "Firing…" : theirs ? "Computer's turn" : "Fire";
+  // Shots a player fired: battle turns alternate from Player 1, and a shot or a build ends one.
+  const shots = (id: PlayerId) => {
+    let turn = 0;
+    let n = 0;
+    for (const e of m.log) {
+      if (e.kind !== "shot" && e.kind !== "build") continue;
+      if (e.kind === "shot" && turn === id) n++;
+      turn = 1 - turn;
+    }
+    return n;
+  };
 
   return (
     <div className={`br${follow ? " br--follow" : ""}`}>
@@ -410,11 +444,10 @@ export function BlastRadius() {
             return (
               <div key={t.id} className={`fp-hud-tile br-player br-player--p${t.id + 1}${turn ? " br-player--turn" : ""}${t.health <= 0 ? " br-player--out" : ""}`}>
                 <span className="fp-hud-label br-player__name">
-                  <span className="br-player__long">{NAMES[t.id]}</span>
+                  <span className="br-player__long">{longName(t.id)}</span>
                   <span className="br-player__short" aria-hidden="true">
-                    {SHORT[t.id]}
+                    {v.you === null ? SHORT[t.id] : v.short[t.id]}
                   </span>
-                  {g.opponent?.player === t.id && <span className="br-player__cpu"> · CPU</span>}
                   {turn && <span className="br-player__turn"> · turn</span>}
                 </span>
                 <span className="br-player__health">
@@ -475,6 +508,7 @@ export function BlastRadius() {
           onTool={onTool}
           plan={drafting ? dep.plan : building && aiming ? g.plan : null}
           zone={zone}
+          names={v.short}
           navStart={lookButton(0)}
           navEnd={
             <>
@@ -487,6 +521,12 @@ export function BlastRadius() {
         />
 
         <div className="br__side">
+          {g.phase !== "over" && (
+            <p className={`br-phase${stageOwner === null ? "" : ` br-phase--p${stageOwner + 1}`}`}>
+              <span>{stage}</span>
+              {turnsNote && <span className="br-phase__turns">{turnsNote}</span>}
+            </p>
+          )}
           {deploying !== null && dep.curtain ? (
             <div className={`br-over br-curtain fp-enter br-over--p${deploying + 1}`} role="group" aria-label="Round 0: deployment">
               <p className="br-over__title">Round 0 · {NAMES[deploying]} deploys</p>
@@ -545,6 +585,42 @@ export function BlastRadius() {
                 Ready
               </button>
             </div>
+          ) : g.phase === "over" && v.you !== null ? (
+            <div className={`br-over fp-enter${winnerClass}`}>
+              <p className="br-over__title">{m.winner === "draw" ? "Draw" : m.winner === v.you ? "Victory" : "Defeat"}</p>
+              <p className="fp-result-detail">
+                {endedOnTime(m)
+                  ? m.winner === "draw"
+                    ? `Out of turns, level at ${m.tanks[0].health} health.`
+                    : `Out of turns: ${m.winner === v.you ? "you're" : "the computer is"} ahead on health.`
+                  : m.winner === "draw"
+                    ? "Both tanks destroyed by the same blast."
+                    : m.winner === v.you
+                      ? "The computer's tank is destroyed."
+                      : "Your tank is destroyed."}
+              </p>
+              <dl className="br-over__stats">
+                <div>
+                  <dt>Level</dt>
+                  <dd>
+                    {g.opponent!.level} · {LEVEL_NAME(g.opponent!.level)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Your shots</dt>
+                  <dd>{shots(v.you)}</dd>
+                </div>
+                <div>
+                  <dt>Health</dt>
+                  <dd>
+                    You {Math.max(0, m.tanks[v.you].health)} · CPU {Math.max(0, m.tanks[1 - v.you].health)}
+                  </dd>
+                </div>
+              </dl>
+              <button type="button" className="fp-btn fp-btn--primary" onClick={() => g.requestNewMatch()}>
+                Rematch on a new battlefield
+              </button>
+            </div>
           ) : g.phase === "over" ? (
             <div className={`br-over fp-enter${winnerClass}`}>
               <p className="br-over__title">{m.winner === "draw" ? "Draw" : `${NAMES[m.winner as 0 | 1]} wins`}</p>
@@ -564,7 +640,7 @@ export function BlastRadius() {
           ) : building && fort ? (
             <FortPanel
               player={m.turn}
-              label={`${NAMES[m.turn]}: buy and build`}
+              label={`${v.you === m.turn ? "You" : NAMES[m.turn]}: buy and build`}
               shop={shop!}
               stock={m.stock[m.turn]}
               ammo={m.ammo[m.turn]}
@@ -583,7 +659,7 @@ export function BlastRadius() {
               }
             />
           ) : (
-            <div className={`br-controls br-controls--p${m.turn + 1}${arsenal.length > 1 ? " br-controls--arsenal" : ""}${shop ? " br-controls--shop" : ""}`} role="group" aria-label={`${NAMES[m.turn]}: aim and fire`}>
+            <div className={`br-controls br-controls--p${m.turn + 1}${arsenal.length > 1 ? " br-controls--arsenal" : ""}${shop ? " br-controls--shop" : ""}${aiming ? "" : " br-controls--idle"}`} role="group" aria-label={`${v.you === null ? NAMES[m.turn] : theirs ? "The computer" : "You"}: aim and fire`}>
               {shop && (
                 <button type="button" className="fp-btn fp-btn--secondary br-mode" aria-pressed="false" disabled={!aiming} onClick={() => g.setMode("build")} aria-label={m.rules.armory ? "Shop: buy fortifications and ammunition (B)" : "Buy and build fortifications (B)"}>
                   <FortIcon id="build" />
@@ -650,7 +726,7 @@ export function BlastRadius() {
                 </HoldButton>
               </div>
               <button type="button" className="fp-btn fp-btn--primary br-fire" disabled={!aiming || (DEV && devTools)} onClick={g.fire}>
-                Fire
+                <span className="br-fire__cap">{fireCap}</span>
               </button>
             </div>
           )}

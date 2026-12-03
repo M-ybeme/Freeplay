@@ -11,6 +11,8 @@ import { an, campBuildPlan, campBuyProblem, repositionTank, type DeployOrders } 
 import { startSpot, type FortId } from "./fortify";
 import {
   NAMES,
+  says,
+  voiceOf,
   applyEdit,
   build as buildFort,
   buildPlanFor,
@@ -122,13 +124,15 @@ function turnText(m: Match): string {
   const left = turnsLeft(m);
   const late = left !== null && left <= 6 ? (left === 1 ? " Last turn of the match!" : ` ${left} turns left.`) : "";
   const last = m.lastShots[m.turn];
-  if (!last) return `${NAMES[m.turn]} to fire.${late}`;
+  const v = voiceOf(m);
+  const whose = v.you === m.turn ? "Your turn." : `${v.subject[m.turn]} to fire.`;
+  if (!last) return `${whose}${late}`;
   const a = last.aim.angle;
   const angle = a === 90 ? "90°" : a < 90 ? `${a}° right` : `${180 - a}° left`;
   const weapon = last.weapon ? `${weaponIn(m.rules, last.weapon)?.name ?? last.weapon}, ` : "";
   // The wind it flew in, and what it is now, when that changed: the feedback stays honest as the wind moves.
   const wind = last.wind === undefined ? "" : last.wind === m.wind ? `, wind ${windWords(last.wind)} (same now)` : `, wind ${windWords(last.wind)} (now ${windWords(m.wind)})`;
-  return `${NAMES[m.turn]} to fire.${late} Last shot: ${weapon}${angle}, power ${last.aim.power}${wind}${last.off ? ", off the field" : ""}.`;
+  return `${whose}${late} ${v.you === m.turn ? "Your last" : "Last"} shot: ${weapon}${angle}, power ${last.aim.power}${wind}${last.off ? ", off the field" : ""}.`;
 }
 
 /** "a wall", "an earthwork". */
@@ -166,7 +170,8 @@ function revealText(m: Match): string {
     const held = holdingText(items, m.stock[p], m.ammo[p]);
     const did = built.size ? list([...built].map(([id, n]) => some(m, id, n))) : "";
     const says = [did, held && `holds ${held}`].filter(Boolean).join("; ");
-    return `P${p + 1}: ${says || "nothing built"}.`;
+    const v = voiceOf(m);
+    return `${v.you === null ? v.short[p] : v.label[p]}: ${says || "nothing built"}.`;
   });
   return `Revealed. ${parts.join(" ")}`;
 }
@@ -178,8 +183,11 @@ function boughtName(m: Match, id: ShopId): string {
 }
 
 function endText(m: Match): string {
-  if (endedOnTime(m)) return m.winner === "draw" ? "Out of turns, level on health: it's a draw." : `Out of turns: ${NAMES[m.winner as PlayerId]} wins on health.`;
-  return m.winner === "draw" ? "Both tanks destroyed: it's a draw." : `${NAMES[m.winner as PlayerId]} wins!`;
+  const v = voiceOf(m);
+  if (m.winner === "draw") return endedOnTime(m) ? "Out of turns, level on health: it's a draw." : "Both tanks destroyed: it's a draw.";
+  const w = m.winner as PlayerId;
+  const won = says(v, w, "wins", "win");
+  return endedOnTime(m) ? `Out of turns: ${v.you === w ? "you win" : `${v.subject[w].replace(/^The /, "the ")} wins`} on health.` : `${won}!`;
 }
 
 /** The computer deploys now (solo, round 0, Player 1's orders are in). */
@@ -188,7 +196,7 @@ function computerDeploying(m: Match): boolean {
 }
 
 function thinkingText(m: Match): string {
-  return `${NAMES[m.turn]} is thinking…`;
+  return `${voiceOf(m).subject[m.turn]} is thinking…`;
 }
 
 /** What the status line says when a match is opened (started or reloaded). */
@@ -197,7 +205,7 @@ function openingText(m: Match): string {
   if (m.winner !== null) return endText(m);
   if (m.deploy) {
     if (!m.opponent) return `${name}. Round 0: deployment.`;
-    if (computerDeploying(m)) return `${name}. ${NAMES[m.opponent.player]} is deploying…`;
+    if (computerDeploying(m)) return `${name}. The computer is deploying…`;
     const p = deployer(m) ?? 0;
     return `${name}. Round 0: place your tank, buy and build. ${m.purse[p]} gems.`;
   }
@@ -318,7 +326,7 @@ export function useBlastRadius() {
         writeJSON(MATCH_KEY, saveOf(match));
         // A build can be the turn the time runs out on.
         if (match.winner !== null && match.opponent) finished.current = match;
-        setMessage(`${NAMES[live.shooter]} builds ${article(fortIn(match.rules, live.item!)!.name)}.`);
+        setMessage(`${says(voiceOf(match), live.shooter, "builds", "build")} ${article(fortIn(match.rules, live.item!)!.name)}.`);
         setPhase("pause");
         bump();
         return;
@@ -328,8 +336,8 @@ export function useBlastRadius() {
       // Recorded as the save gets its result, so a reload during the pause can neither lose nor repeat it.
       if (match.winner !== null && match.opponent) finished.current = match;
       // A shot that hit nobody but collected gems didn't miss.
-      const shot = describeShot(live.sim, live.shooter);
-      const mined = describeMining(mining, live.shooter);
+      const shot = describeShot(live.sim, live.shooter, voiceOf(match));
+      const mined = describeMining(mining, live.shooter, voiceOf(match));
       setMessage([shot === "Missed." && mined ? "" : shot || (mined ? "" : "Missed."), mined].filter(Boolean).join(" "));
       setPhase("pause");
       bump();
@@ -378,7 +386,8 @@ export function useBlastRadius() {
       sim.current = { sim: fireShot(match, a), kind: "shot", shooter };
       const w = sim.current.sim.weapon;
       const left = ammoIn(match.rules, w.id) ? ` (${match.ammo[shooter][w.id as keyof (typeof match.ammo)[0]] ?? 0} left)` : "";
-      setMessage(match.rules.arsenal.length > 1 ? `${NAMES[shooter]} fires the ${w.name}${left}.` : `${NAMES[shooter]} fires.`);
+      const who = says(voiceOf(match), shooter, "fires", "fire");
+      setMessage(match.rules.arsenal.length > 1 ? `${who} the ${w.name}${left}.` : `${who}.`);
       setPhase("shot");
       bump();
     },
@@ -407,7 +416,7 @@ export function useBlastRadius() {
         if (buyProblem(match, id)) continue;
         buyFort(match, id);
         writeJSON(MATCH_KEY, saveOf(match));
-        setMessage(`${NAMES[p]} buys ${boughtName(match, id)} for ${itemIn(shopItems(match.rules), id)?.price ?? 0}.`);
+        setMessage(`${says(voiceOf(match), p, "buys", "buy")} ${boughtName(match, id)} for ${itemIn(shopItems(match.rules), id)?.price ?? 0} gems.`);
         bump();
         await wait(step);
         if (gone) return;
@@ -515,7 +524,7 @@ export function useBlastRadius() {
       buyFort(match, id);
       writeJSON(MATCH_KEY, saveOf(match));
       const use = f.kind === "ammo" ? " Pick it with the weapon." : "";
-      setMessage(`${NAMES[match.turn]} buys ${boughtName(match, id)} for ${f.price}; ${match.purse[match.turn]} ${match.purse[match.turn] === 1 ? "gem" : "gems"} left.${use}`);
+      setMessage(`${says(voiceOf(match), match.turn, "buys", "buy")} ${boughtName(match, id)} for ${f.price}; ${match.purse[match.turn]} ${match.purse[match.turn] === 1 ? "gem" : "gems"} left.${use}`);
       bump();
     },
     [phase, match, items],
@@ -571,7 +580,7 @@ export function useBlastRadius() {
       if (deploying === null) return;
       setCurtain(false);
       setDeployMode("tank");
-      setMessage(`${NAMES[deploying]}: set up anywhere in your territory, then buy and build. ${match.purse[deploying]} gems to spend.`);
+      setMessage(`${match.opponent ? "Set up" : `${NAMES[deploying]}: set up`} anywhere in your territory, then buy and build. ${match.purse[deploying]} gems to spend.`);
       setFocus((f) => ({ target: deploying, key: f.key + 1 }));
       bump();
     },
@@ -626,7 +635,7 @@ export function useBlastRadius() {
       writeJSON(MATCH_KEY, saveOf(match));
       if (match.deploy && computerDeploying(match)) {
         // The computer deploys next, unseen: no cover needed.
-        setMessage(`${NAMES[deploying]} is ready. ${NAMES[match.opponent!.player]} is deploying…`);
+        setMessage("You're ready. The computer is deploying…");
       } else if (match.deploy) {
         // The next player, behind the cover.
         setCurtain(true);

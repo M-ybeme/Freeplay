@@ -84,13 +84,15 @@ interface Props {
   /** Buttons either side of the minimap (the row shows only in the follow view). */
   navStart?: ReactNode;
   navEnd?: ReactNode;
+  /** The tanks' labels on the field: "P1"/"P2", or "You"/"CPU" solo. */
+  names?: readonly [string, string];
 }
 
 const CAMERA_EASE = 7;
 const FLASH_MS = 420;
 const FLOAT_MS = 1300;
 const TRAIL = 26;
-const NAMES = ["P1", "P2"];
+const NAMES = ["P1", "P2"] as const;
 
 interface Tokens {
   players: [string, string];
@@ -601,12 +603,12 @@ export function Battlefield(props: Props) {
         const color = t.players[tank.id];
         const sp = toScreen(next, tank.x, tank.y);
         if (tank.x < x0 - TANK_W / 2 || tank.x > x1 + TANK_W / 2) {
-          drawPointer(ctx, vp, tank.x < x0 ? -1 : 1, sp.y - 10, NAMES[tank.id], color);
+          drawPointer(ctx, vp, tank.x < x0 ? -1 : 1, sp.y - 10, (p.names ?? NAMES)[tank.id], color);
           continue;
         }
         const angle = tank.id === p.active ? p.aim.angle : p.aims[tank.id].angle;
         const top = drawTank(ctx, tank, next, color, angle);
-        drawLabel(ctx, top.x, top.y, NAMES[tank.id], tank.health, color, t.text, tank.id === p.active);
+        drawLabel(ctx, top.x, top.y, (p.names ?? NAMES)[tank.id], tank.health, color, t.text, tank.id === p.active);
       }
 
       // Each projectile and a short fading trail.

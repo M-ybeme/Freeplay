@@ -474,11 +474,43 @@ export function commitDeployment(match: Match, orders: DeployOrders): string | n
 
 const gemWord = (n: number) => (n === 1 ? "gem" : "gems");
 
+/**
+ * Who the players are, in words (Phase 7a). Two people sharing a screen are
+ * "Player 1" and "Player 2"; in a solo match the person is "you" and the
+ * other tank is the computer, with the verbs to match ("you fire", "the
+ * computer fires").
+ */
+export interface Voice {
+  /** Each seat as the subject of a sentence: "Player 1", "You", "The computer". */
+  subject: readonly [string, string];
+  /** Each seat on its own, as a label or after a colon: "Player 1", "You", "Computer". */
+  label: readonly [string, string];
+  /** Each seat in two or three letters, where space is short: "P1", "You", "CPU". */
+  short: readonly [string, string];
+  /** The person's seat in a solo match (verbs take "you" forms), or null with two players. */
+  you: PlayerId | null;
+}
+
+export const SEATS: Voice = Object.freeze({ subject: NAMES, label: NAMES, short: ["P1", "P2"] as const, you: null });
+
+/** How a match speaks of its players: seats with two people, "you" and the computer in a solo match. */
+export function voiceOf(m: Pick<Match, "opponent">): Voice {
+  if (!m.opponent) return SEATS;
+  const cpu = m.opponent.player;
+  const pick = <T,>(you: T, it: T): [T, T] => (cpu === 1 ? [you, it] : [it, you]);
+  return { subject: pick("You", "The computer"), label: pick("You", "Computer"), short: pick("You", "CPU"), you: cpu === 1 ? 0 : 1 };
+}
+
+/** "You fire" / "Player 1 fires": the subject with its verb, the plain form for "you". */
+export function says(v: Voice, id: PlayerId, verb: string, youVerb: string): string {
+  return `${v.subject[id]} ${v.you === id ? youVerb : verb}`;
+}
+
 /** What a shot did to the gems, in a sentence (empty if nothing). */
-export function describeMining(m: Mining | null, shooter: PlayerId): string {
+export function describeMining(m: Mining | null, shooter: PlayerId, v: Voice = SEATS): string {
   if (!m) return "";
   const out: string[] = [];
-  if (m.value > 0) out.push(`${NAMES[shooter]} collects ${m.value} ${gemWord(m.value)}.`);
+  if (m.value > 0) out.push(`${says(v, shooter, "collects", "collect")} ${m.value} ${gemWord(m.value)}.`);
   if (m.revealed.length > 0) out.push(m.revealed.length === 1 ? "A gem is uncovered." : `${m.revealed.length} gems are uncovered.`);
   if (m.lost.length > 0) out.push(m.lost.length === 1 ? "A gem falls away with the ground." : `${m.lost.length} gems fall away with the ground.`);
   return out.join(" ");
@@ -489,9 +521,9 @@ function list(parts: string[]): string {
 }
 
 /** One or two sentences on what a finished shot did. */
-export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
+export function describeShot(sim: ShotSim, shooter: PlayerId | null, v: Voice = SEATS): string {
   const out: string[] = [];
-  const who = (id: PlayerId) => (id === shooter ? `${NAMES[id]} (self)` : NAMES[id]);
+  const who = (id: PlayerId) => (id === shooter ? `${v.label[id]} (self)` : v.label[id]);
   const left = sim.events.filter((e) => e.kind === "leave").length;
   const fragments = sim.events.some((e) => e.kind === "split");
   if (left > 0 && fragments) out.push(left === 1 ? "A fragment flew off the field." : `${left} fragments flew off the field.`);
@@ -514,8 +546,9 @@ export function describeShot(sim: ShotSim, shooter: PlayerId | null): string {
   else if (explode && hits.length === 0) out.push(shooter === null ? "No damage." : "Missed.");
   if (hits.length) out.push(`${hits.join(". ")}.`);
   if (sim.events.some((e) => e.kind === "collapse")) out.push("Ground with nothing under it crumbles away.");
-  const destroyed = sim.events.filter((e) => e.kind === "destroyed").map((e) => NAMES[(e as { id: PlayerId }).id]);
-  if (destroyed.length) out.push(`${list(destroyed)} destroyed!`);
+  const destroyed = sim.events.filter((e) => e.kind === "destroyed").map((e) => (e as { id: PlayerId }).id);
+  // "Your tank" reads as a headline where "You destroyed!" wouldn't.
+  if (destroyed.length) out.push(`${list(destroyed.map((id) => (v.you === id ? "Your tank" : v.label[id])))} destroyed!`);
   return out.join(" ");
 }
 

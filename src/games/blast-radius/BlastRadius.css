@@ -182,9 +182,10 @@
   white-space: nowrap;
 }
 
-/* Narrow: "P1 · turn" instead of "Player 1 · turn", so it never wraps. */
+/* Narrow: "▶ P1" instead of "Player 1 · turn", so it never truncates ("turn" stays for screen readers). */
 @container screen (max-width: 520px) {
-  .br-player__long {
+  .br-player__long,
+  .br-player__turn {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -195,6 +196,16 @@
 
   .br-player__short {
     display: inline;
+  }
+
+  .br-player--turn .br-player__name::before {
+    content: "▶ " / "";
+    color: var(--text);
+  }
+
+  .br-phase {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
   }
 }
 
@@ -831,6 +842,99 @@
   line-clamp: 2;
 }
 
+/* ---------- Phase strip ---------- */
+
+/* Where the match stands, above the controls: text, with the player's colour as an edge, never colour alone. */
+.br-phase {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 0.7rem;
+  margin: 0;
+  padding: 0.05rem 0.6rem;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--text);
+  max-width: 100%;
+  border-left: 3px solid var(--muted);
+  border-right: 3px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.br-phase > span {
+  white-space: nowrap;
+}
+
+.br-phase__turns {
+  color: var(--muted);
+}
+
+.br-phase--p1 {
+  border-color: var(--laser-blue);
+}
+
+.br-phase--p2 {
+  border-color: var(--hot-pink);
+}
+
+/*
+ * Landscape phones around 375 px tall: the side column already fills the
+ * height, and the strip would push Fire under the footer. The HUD's turn
+ * marker, Fire's label and the status line still say where the match stands.
+ * (Shorter screens use the compact layout, which has room for it.)
+ */
+@media (orientation: landscape) and (min-height: 371px) and (max-height: 440px) {
+  .br-phase {
+    display: none;
+  }
+}
+
+/* Not your turn: the controls stay in place, dimmed, and Fire says why. */
+.br-controls--idle {
+  opacity: 0.6;
+}
+
+/* "Computer's turn" wraps inside Fire's own width rather than widening it. */
+.br-controls--idle .br-fire {
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+}
+
+.br-controls--idle .br-fire__cap {
+  display: inline-block;
+  white-space: normal;
+}
+
+/* Where the controls sit in one row, Fire sizes to its label: wrap rather than widen. */
+@container screen (min-width: 521px) {
+  .br-controls--idle .br-fire__cap {
+    max-width: 6.5rem;
+  }
+}
+
+/* The compact landscape layout: one line for the strip, the result's sentence left to the status line. */
+@media (orientation: landscape) and (max-height: 370px) {
+  .br-phase__turns {
+    display: none;
+  }
+
+  .br-controls--idle .br-fire__cap {
+    max-width: none;
+    white-space: nowrap;
+  }
+
+  .br-over .fp-result-detail {
+    display: none;
+  }
+}
+
 /* ---------- Match over ---------- */
 
 .br-over {
@@ -854,6 +958,29 @@
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.br-over__stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.1rem 0.9rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.br-over__stats > div {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.br-over__stats dt {
+  color: var(--muted);
+}
+
+.br-over__stats dd {
+  margin: 0;
+  font-weight: 700;
 }
 
 .br-over--p1 {
@@ -1342,10 +1469,6 @@
   justify-content: space-between;
   margin-top: -0.4rem;
   font-size: 0.7rem;
-  color: var(--muted);
-}
-
-.br-player__cpu {
   color: var(--muted);
 }
 
