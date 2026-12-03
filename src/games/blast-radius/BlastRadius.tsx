@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConfirmPrompt } from "../../components/ConfirmPrompt/ConfirmPrompt";
 import { useGameStorage } from "../../hooks/useGameStorage";
 import { HowToPlay } from "./HowToPlay";
+import { PickerSheet, type PickGroup } from "./Pickers";
+import { shopGroups, weaponGroups, type GroupData } from "./pickRows";
 import { Battlefield, type Tool, type ToolAction } from "./Battlefield";
 import { ammoIn, itemIn, type AmmoId, type AmmoStock, type ShopId, type ShopItem } from "./armory";
 import type { FortId } from "./fortify";
@@ -178,7 +180,8 @@ function FortPanel(p: {
   ammo: AmmoStock;
   fort: ShopItem;
   disabled: boolean;
-  onChoose: (id: ShopId) => void;
+  /** Opens the shop list to choose another item. */
+  onOpen: () => void;
   /** Where it would go, in words. */
   place: string;
   onPlace: (dx: number) => void;
@@ -191,40 +194,34 @@ function FortPanel(p: {
   const held = heldIn(holds, 0, p.fort);
   const isAmmo = p.fort.kind === "ammo";
   return (
-    <div className={`br-controls br-controls--p${p.player + 1} br-controls--build${p.shop.length > 3 ? " br-controls--wide-shop" : ""}`} role="group" aria-label={p.label}>
-      <div className="fp-seg br-forts" role="group" aria-label="Shop">
-        {p.shop.map((f) => {
-          const n = heldIn(holds, 0, f);
-          return (
-            <button
-              key={f.id}
-              type="button"
-              className="fp-seg__btn br-fort"
-              aria-pressed={p.fort.id === f.id}
-              disabled={p.disabled}
-              // On a narrow screen the row scrolls: an item tapped or tabbed to comes fully into view (the browser only
-              // scrolls to one that's entirely hidden).
-              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
-              onClick={(e) => {
-                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-                p.onChoose(f.id);
-              }}
-              aria-label={`${f.name}${f.kind === "ammo" ? " round" : ""}: ${f.price} gems${n ? `, holding ${n}` : ""}. ${f.blurb}`}
-              title={`${f.name}: ${f.blurb}`}
-            >
-              {f.kind === "ammo" ? <WeaponIcon id={f.id} /> : <FortIcon id={f.id} />}
-              <span className="br-fort__price" aria-hidden="true">
-                <GemIcon />
-                {f.price}
-              </span>
-              {n > 0 && (
-                <span className="br-fort__held" aria-hidden="true">
-                  ×{n}
-                </span>
-              )}
-            </button>
-          );
-        })}
+    <div className={`br-controls br-controls--p${p.player + 1} br-controls--build`} role="group" aria-label={p.label}>
+      <div className="br-forts">
+        <button
+          type="button"
+          className="fp-btn fp-btn--secondary br-item"
+          disabled={p.disabled}
+          aria-haspopup="dialog"
+          onClick={p.onOpen}
+          aria-label={`${p.fort.name}${isAmmo ? " round" : ""}: ${p.fort.price} gems${held ? `, holding ${held}` : ""}. ${p.fort.blurb} Press to choose another item (1 to ${p.shop.length}).`}
+        >
+          {isAmmo ? <WeaponIcon id={p.fort.id} /> : <FortIcon id={p.fort.id as FortId} />}
+          <span className="br-ctl__value br-item__value">
+            <span className="br-ctl__cap">{isAmmo ? "Round" : "Structure"}</span>
+            <span className="br-weapon__name">{p.fort.name}</span>
+          </span>
+          <span className="br-item__price" aria-hidden="true">
+            <GemIcon />
+            {p.fort.price}
+          </span>
+          {held > 0 && (
+            <span className="br-weapon__rounds" aria-hidden="true">
+              ×{held}
+            </span>
+          )}
+          <span className="br-item__more" aria-hidden="true">
+            ▾
+          </span>
+        </button>
       </div>
       {p.mode}
       <div className="br-ctl br-ctl--place">
@@ -286,6 +283,7 @@ export function BlastRadius() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [tipsDone, setTipsDone] = useGameStorage<TipId[]>("blast-radius", "tips", []);
   const [tipsReset, setTipsReset] = useState(false);
+  const [picker, setPicker] = useState<"weapon" | "shop" | null>(null);
   const active = aiming ? m.turn : null;
 
   // The view follows the turn; "P1"/"P2" override it until the next turn.
@@ -417,7 +415,7 @@ export function BlastRadius() {
           : yours && !building && m.rules.gems && m.turnNumber >= 2 && m.gems.some((gem) => gem.revealed && gem.taken === null) && !tipDone("gems")
             ? "gems"
             : null;
-  const tip = helpOpen ? null : tipNow;
+  const tip = helpOpen || picker ? null : tipNow;
   const finishTip = (id: TipId) => {
     if (!tipsDone.includes(id)) setTipsDone([...tipsDone, id]);
   };
@@ -457,6 +455,44 @@ export function BlastRadius() {
       </button>
     </>
   );
+
+  // Phase 7c: the weapon picker and the shop list, one sheet, built from the rules data (pickRows.ts).
+  const withIcons = (groups: GroupData[]): PickGroup[] =>
+    groups.map((gr) => ({
+      ...gr,
+      rows: gr.rows.map((r) => ({
+        ...r,
+        icon: r.kind === "fort" ? <FortIcon id={r.id as FortId} /> : <WeaponIcon id={r.id} />,
+        badge: r.kind === "weapon" ? r.badge : (
+          <>
+            <GemIcon />
+            {r.badge}
+          </>
+        ),
+      })),
+    }));
+  const shopFor = drafting ? deploying! : m.turn;
+  const holdings = drafting && camp ? camp : m;
+  const pickerSheet =
+    picker === "weapon" ? (
+      <PickerSheet
+        open
+        title="Weapons"
+        sub={`${v.you === null ? NAMES[m.turn] : "Your"}${v.you === null ? "'s" : ""} weapons. Choosing one doesn't fire it.`}
+        groups={withIcons(weaponGroups(m.rules, m, m.turn, weapon.id))}
+        onPick={(id) => g.setWeapon(id)}
+        onClose={() => setPicker(null)}
+      />
+    ) : picker === "shop" && shop ? (
+      <PickerSheet
+        open
+        title="Shop"
+        sub={`${holdings.purse[shopFor]} ${holdings.purse[shopFor] === 1 ? "gem" : "gems"} to spend. Choosing an item doesn't buy it.`}
+        groups={withIcons(shopGroups(m.rules, holdings, shopFor, (drafting ? depFort?.id : fort?.id) ?? "", drafting))}
+        onPick={(id) => (drafting ? dep.chooseItem(id as ShopId) : g.chooseItem(id as ShopId))}
+        onClose={() => setPicker(null)}
+      />
+    ) : null;
 
   const winnerClass = m.winner === 0 ? " br-over--p1" : m.winner === 1 ? " br-over--p2" : "";
   // Solo matches speak of "you" and the computer; two-player matches of Player 1 and Player 2.
@@ -610,7 +646,7 @@ export function BlastRadius() {
               ammo={camp!.ammo[deploying!]}
               fort={depFort}
               disabled={false}
-              onChoose={dep.chooseItem}
+              onOpen={() => setPicker("shop")}
               place={depFort.id === "bunker" ? "On tank" : spotText(Math.round(g.spot - camp!.tanks[deploying!].x))}
               onPlace={(dx) => g.nudgeSpot(dx)}
               canAct={depHeld === 0 || depFort.kind === "ammo" ? depBuyProblem === null : !!dep.plan?.ok}
@@ -710,7 +746,7 @@ export function BlastRadius() {
               ammo={m.ammo[m.turn]}
               fort={fort}
               disabled={!aiming}
-              onChoose={g.chooseItem}
+              onOpen={() => setPicker("shop")}
               place={fort.id === "bunker" ? "On tank" : spotText(Math.round(g.spot - m.tanks[m.turn].x))}
               onPlace={(dx) => g.nudgeSpot(dx)}
               canAct={held === 0 || fort.kind === "ammo" ? problem === null : !!g.plan?.ok}
@@ -735,20 +771,21 @@ export function BlastRadius() {
                   type="button"
                   className="fp-btn fp-btn--secondary br-weapon"
                   disabled={!aiming}
-                  onClick={nextWeapon}
-                  aria-label={`Weapon: ${weapon.name}${rounds !== null ? `, ${rounds} ${rounds === 1 ? "round" : "rounds"} left` : ""}. ${weapon.blurb} Press to change (W, or 1 to ${arsenal.length}).`}
-                  title={weapon.blurb}
+                  aria-haspopup="dialog"
+                  onClick={() => setPicker("weapon")}
+                  aria-label={`Weapon: ${weapon.name}, ${rounds !== null ? `${rounds} ${rounds === 1 ? "round" : "rounds"} left` : "unlimited"}. ${weapon.blurb} Press to choose a weapon (W cycles, 1 to ${arsenal.length} picks).`}
                 >
                   <WeaponIcon id={weapon.id} />
                   <span className="br-ctl__value br-weapon__value">
                     <span className="br-ctl__cap">Weapon</span>
                     <span className="br-weapon__name">{weapon.name}</span>
                   </span>
-                  {rounds !== null && (
-                    <span className="br-weapon__rounds" aria-hidden="true">
-                      ×{rounds}
-                    </span>
-                  )}
+                  <span className="br-weapon__rounds" aria-hidden="true">
+                    {rounds !== null ? `×${rounds}` : "∞"}
+                  </span>
+                  <span className="br-item__more" aria-hidden="true">
+                    ▾
+                  </span>
                 </button>
               )}
               <div className="br-ctl br-ctl--angle">
@@ -857,6 +894,8 @@ export function BlastRadius() {
           </p>
         )}
       </div>
+
+      {pickerSheet}
 
       <HowToPlay
         open={helpOpen}

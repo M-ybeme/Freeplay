@@ -232,6 +232,10 @@ Built in increments; each is small enough to review from screenshots.
     validity test);
   - give remaining heavy tests explicit timeouts sized from measured cost;
   - make wall-clock assertions robust to load (measure work, or run them isolated).
+- **Development feedback:** the test-on-edit hook (`.claude/hooks/test-on-edit.mjs`) runs the full suite
+  with a 30 s limit, but the suite takes about 55 s, so every source edit reports a false failure. Make
+  the edit-time check reliable (e.g. run only the tests related to the changed file, or a fast project,
+  within a limit it can meet), while release verification still runs everything.
 - **Accept:**
   - 5 consecutive full runs at default settings with 0 failures;
   - 1 full run while a CPU-heavy process runs alongside, with 0 failures;

@@ -530,45 +530,52 @@
 
 .br-forts {
   grid-area: forts;
-  flex-wrap: nowrap;
+  display: flex;
   min-width: 0;
 }
 
-.br-fort {
+/* The shop item (Phase 7c): one button showing the chosen item, its price and how many are held; it opens the shop list. */
+.br-item {
   position: relative;
   display: flex;
-  flex-direction: column;
+  flex: 1;
   align-items: center;
-  justify-content: center;
-  gap: 0.1rem;
-  min-width: 3.4rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 18px;
+  gap: 0.45rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 1.4rem 0 0.55rem;
+  touch-action: manipulation;
 }
 
-.br-fort__price {
+.br-item .br-fort__icon,
+.br-item .br-weapon__icon {
+  flex: none;
+}
+
+.br-item__value {
+  flex: 1;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.br-item__price {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 0.15rem;
-  line-height: 1;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
-.br-fort__held {
+/* "Opens a list": a small chevron on the weapon and item buttons. */
+.br-item__more {
   position: absolute;
-  top: 1px;
-  right: 4px;
+  right: 5px;
+  bottom: 3px;
   font-size: 0.6rem;
   line-height: 1;
-}
-
-/* Packed items (four or more for sale): a tighter corner, and the held count inside it rather than over the curve. */
-.br-controls--wide-shop .br-fort {
-  border-radius: 12px;
-}
-
-.br-controls--wide-shop .br-fort__held {
-  top: 3px;
-  right: 5px;
+  color: var(--muted);
 }
 
 .br-ctl--place {
@@ -696,10 +703,9 @@
     justify-self: stretch;
   }
 
-  .br-fort {
-    min-width: 0;
-    flex: 1;
-    padding-inline: 0.35rem;
+  /* As tall as the weapon row it replaces, so switching to the shop never moves the field. */
+  .br-controls--build .br-item {
+    min-height: 47px;
   }
 
   .br-act {
@@ -708,16 +714,6 @@
     height: 100%;
   }
 
-  /* Four or more things for sale (rules 7+): packed so each is still 44px wide. */
-  .br-controls--wide-shop .br-forts {
-    gap: 0;
-    padding: 2px;
-  }
-
-  .br-controls--wide-shop .br-fort {
-    min-width: 44px;
-    padding-inline: 0;
-  }
 }
 
 /* The narrowest upright phones (320px): the shop's tight three-row layout, as on short landscape screens. */
@@ -777,21 +773,11 @@
     white-space: normal;
   }
 
-  .br-controls--build,
-  .br-controls--build.br-controls--wide-shop {
+  .br-controls--build {
     grid-template-columns: minmax(0, 1fr) 2.75rem;
     grid-template-areas:
       "forts mode"
       "place place"
-      "act act";
-  }
-
-  /* Four or more things for sale: the items take the whole top row; the switch moves down beside the spot. */
-  .br-controls--build.br-controls--wide-shop {
-    grid-template-columns: 2.75rem minmax(0, 1fr);
-    grid-template-areas:
-      "forts forts"
-      "mode place"
       "act act";
   }
 
@@ -803,9 +789,13 @@
     min-width: 0;
   }
 
-  /* The items' row is a few px taller than a 44px button: closer rows keep Buy/Build as low as Fire. */
+  /* Three 44px rows spaced as in Fire mode, so switching to the shop never moves the field. */
   .br-controls--build {
-    row-gap: 0.15rem;
+    row-gap: 0.3rem;
+  }
+
+  .br-controls--build .br-item {
+    min-height: 44px;
   }
 
   .br-controls--shop .br-fire,
@@ -814,15 +804,6 @@
     min-height: 44px;
   }
 
-  .br-controls--wide-shop .br-forts {
-    gap: 0;
-    padding: 2px;
-  }
-
-  .br-controls--wide-shop .br-fort {
-    min-width: 44px;
-    padding-inline: 0;
-  }
 }
 
 /* ---------- Status ---------- */
@@ -1029,17 +1010,6 @@
     letter-spacing: 0.02em;
   }
 
-  /* Four or more things for sale (rules 7+): packed so each is still 44px wide. */
-  .br-controls--wide-shop .br-forts {
-    gap: 0;
-    padding: 2px;
-  }
-
-  .br-controls--wide-shop .br-fort {
-    min-width: 44px;
-    padding-inline: 0;
-  }
-
   .br__play {
     display: grid;
     grid-template-columns: auto minmax(11.5rem, 1fr);
@@ -1195,20 +1165,6 @@
       "act act";
   }
 
-  /* Four or more things for sale (rules 7+) don't fit beside the switch: they get the top row to themselves. */
-  .br-controls--build.br-controls--wide-shop {
-    grid-template-areas:
-      "forts forts"
-      "mode place"
-      "act act";
-  }
-
-  .br-fort {
-    min-width: 0;
-    flex: 1;
-    padding-inline: 0.25rem;
-  }
-
   .br-act {
     width: 100%;
     min-width: 0;
@@ -1356,21 +1312,11 @@
     white-space: normal;
   }
 
-  .br-controls--build,
-  .br-controls--build.br-controls--wide-shop {
+  .br-controls--build {
     grid-template-columns: minmax(0, 1fr) 2.75rem;
     grid-template-areas:
       "forts mode"
       "place place"
-      "act act";
-  }
-
-  /* Four or more things for sale: the items take the whole top row; the switch moves down beside the spot. */
-  .br-controls--build.br-controls--wide-shop {
-    grid-template-columns: 2.75rem minmax(0, 1fr);
-    grid-template-areas:
-      "forts forts"
-      "mode place"
       "act act";
   }
 
@@ -1382,26 +1328,10 @@
     min-width: 0;
   }
 
-  /* The items' row is a few px taller than a 44px button: closer rows keep Buy/Build as low as Fire. */
-  .br-controls--build {
-    row-gap: 0.15rem;
-  }
-
   .br-controls--shop .br-fire,
   .br-act {
     height: 44px;
     min-height: 44px;
-  }
-
-  /* Four or more things for sale (rules 7+): packed tighter, so each is still 44px wide. */
-  .br-controls--wide-shop .br-forts {
-    gap: 0;
-    padding: 2px;
-  }
-
-  .br-controls--wide-shop .br-fort {
-    min-width: 44px;
-    padding-inline: 0;
   }
 
 }
@@ -1539,38 +1469,6 @@
 }
 
 /*
- * Six or more things for sale (rules 9+) don't fit one row of 44px items
- * on a phone, and there's no height for a second row without shrinking the
- * field. So where they don't fit, the row scrolls sideways, an item at a
- * time, with the next one showing at the edge; where they fit it fills
- * the row as before. Every item stays 44px wide. Last in the file so it
- * wins over the packing rules above.
- */
-.br-controls--wide-shop .br-forts {
-  /* From the start, not centred: centred content that overflows spills off the left edge where it can't be scrolled to. */
-  justify-content: flex-start;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-
-.br-controls--wide-shop .br-forts::-webkit-scrollbar {
-  display: none;
-}
-
-.br-controls--wide-shop .br-fort {
-  flex: 1 0 44px;
-  min-width: 44px;
-  scroll-snap-align: start;
-}
-
-/* The row clips anything outside it, so the focus ring goes inside the item. */
-.br-controls--wide-shop .br-fort:focus-visible {
-  outline-offset: -3px;
-}
-
-/*
  * Round 0's cover between players on short screens (a small phone on its
  * side, or a 320x568 phone upright): a compact card, so the "I'm Player
  * 1: deploy" button is in view, not behind the footer.
@@ -1657,7 +1555,8 @@
   border-radius: 8px;
   background: rgba(17, 16, 34, 0.94);
   box-shadow: 0 0 12px rgba(0, 217, 255, 0.25);
-  pointer-events: auto;
+  /* Taps and drags on the tip's text reach the field underneath: only ✕ is a target. */
+  pointer-events: none;
 }
 
 .br-tip__text {
@@ -1671,6 +1570,7 @@
 
 .br-tip__close {
   flex: none;
+  pointer-events: auto;
   width: 44px;
   min-width: 44px;
   height: 44px;
@@ -1687,15 +1587,27 @@
   }
 }
 
-/* The compact landscape field is tiny: the tip takes its full width (over the ? button) until dismissed. */
+/*
+ * The compact landscape field is tiny: the tip takes its full width, with ✕
+ * at its bottom right and the ? button still above it at the top right.
+ */
 @media (orientation: landscape) and (max-height: 370px) {
   .br-tip-live {
-    z-index: 3;
     width: calc(100% - 8px);
   }
 
   .br-tip {
+    align-items: flex-end;
+    min-height: 96px;
     padding: 0.2rem 0.2rem 0.2rem 0.45rem;
+  }
+
+  .br-tip__text {
+    align-self: flex-start;
+  }
+
+  .br-help-btn {
+    z-index: 3;
   }
 }
 
@@ -1854,5 +1766,171 @@
 
   .br-help__body {
     font-size: 0.82rem;
+  }
+}
+
+/* ---------- Weapon picker and shop list (Phase 7c) ---------- */
+
+/* The same sheet as How to play, narrower: a list to choose from. */
+.br-pick {
+  width: min(30rem, calc(100vw - 1rem));
+}
+
+.br-pick__sub {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.br-pick__scroll {
+  padding-top: 0.4rem;
+  /* Room for a focused row's ring at the list's edges. */
+  scroll-padding-block: 0.5rem;
+}
+
+.br-pick__group + .br-pick__group {
+  margin-top: 0.6rem;
+}
+
+.br-pick__label {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--laser-blue);
+}
+
+.br-pick__rule {
+  margin: 0.1rem 0 0.35rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.br-pick__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.br-pick__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  border: 1px solid var(--surface-2);
+  border-radius: 8px;
+  background: var(--void);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.br-pick__row:hover:not([aria-disabled="true"]) {
+  border-color: var(--uv-purple);
+}
+
+.br-pick__row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Selected: a lit border and a "Selected" label, never colour alone. */
+.br-pick__row[aria-pressed="true"] {
+  border-color: var(--laser-blue);
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
+.br-pick__row[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.br-pick__icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  padding-top: 0.1rem;
+  color: var(--orange);
+}
+
+.br-pick__icon .br-fort__icon {
+  color: var(--text);
+}
+
+.br-pick__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.br-pick__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.br-pick__name {
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.br-pick__chosen {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--laser-blue);
+}
+
+.br-pick__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--orange);
+  white-space: nowrap;
+}
+
+.br-pick__blurb {
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.br-pick__meta {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.br-pick__note {
+  font-size: 0.75rem;
+  color: var(--orange);
+}
+
+/* Short landscape: tighter rows, so more of the list shows at once. */
+@media (orientation: landscape) and (max-height: 440px) {
+  .br-pick__row {
+    padding: 0.3rem 0.5rem;
+  }
+
+  .br-pick__blurb {
+    font-size: 0.78rem;
   }
 }
