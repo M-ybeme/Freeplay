@@ -16,6 +16,32 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `d1c4c48` — Blast Radius: release tooling and readiness (Phase 8a)
+
+- The test-on-edit hook now runs only the tests that matter for the edited
+  file: the file itself if it's a test, else `vitest related` in the new
+  `unit` project. The limit is 90 s, against a measured worst focused run of
+  about 18 s; a timeout is reported as a timeout, not a failure. The old
+  hook ran the whole suite under a 30 s limit and failed falsely after most
+  edits. `npm test` remains the full check; `test:quick` and `test:sim` run
+  each half.
+- Suite 57 s → 35–38 s, with nothing removed. The AI simulations moved to a
+  `sim` project; `aiTactics` (40 s alone, 55 s under contention) is split in
+  three; the two wall-clock speed tests take the best of three passes. Five
+  runs in a row and runs with all 16 threads busy all passed (932).
+- Dev cheats are gone from production: `grantGems`, ground `edit` and
+  `loadSeed` compile to no-ops (verified by grepping the bundle), and still
+  work in the dev server. Saved matches containing edit/grant entries still
+  replay, because old saves and the golden tests need it.
+- The shell's "Free play" credit is static on every game (it blinked
+  forever, a WCAG 2.2.2 problem). There's no new setting. The Home page's
+  own blinking text was left alone, as out of scope.
+- The 6× throttle frame spikes from 7d were profiled, not fixed. Production
+  has at most one long frame per heavy shot (50–83 ms), 72–83% of it
+  `carveBlast`'s ray-traced crater, with GC ≤2 ms. The 7d figures came from
+  dev-mode React. Whether to speed up `carveBlast` (with identical results)
+  waits on the 8b device test. Full numbers: `docs/blast-radius-8a-report.md`.
+
 ## `862ca89` — Blast Radius: accessibility and usability pass (Phase 7f)
 
 - From 621 to 820 px wide (Fold open, portrait tablet), the one-row controls
