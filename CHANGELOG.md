@@ -16,6 +16,32 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `79e145d` — Blast Radius: restrained shot feedback per weapon (Phase 7d)
+
+- Each weapon reads differently without the status line: Mortar orange
+  lob and one ring; Heavy Mortar heavier red shell, two rings and thrown
+  soil; Spike a short cyan dart with its tunnel glowing; Breacher a violet
+  dart and a cutting star; Scatter an amber shell whose split is marked,
+  then yellow fragments; Dirt Bomb a clod landing in a soil puff (never a
+  blast, since it does no damage).
+- Damage numbers name their cause in words ("Direct hit", "Fall"), a ring
+  marks the tank hurt, and a destroyed tank flares in its colour with
+  "DESTROYED". Gem pickups read "+N P1" underlined in the collector's
+  colour; the HUD gem count brightens once on a gain; the result title
+  glows in once.
+- A shot that hurt nobody says how it ended, once, where it ended:
+  "Blocked" (burst within 75% of its reach of a tank, cover took it all),
+  "No damage", or "Off the field". The note drops below the burst when a
+  tank's name tag is in the way. Decided only from the shot's own events
+  in pure `effects.ts`, tested against real shots (including a sweep), so
+  it can't claim damage that didn't happen or affect replays.
+- Reduced motion: the same marks shown still, then faded; no rings,
+  debris or CSS animation. Nothing flashes more than once.
+- Measured at 6× CPU throttle (375×812, 568×320; Scatter, Heavy Mortar,
+  collapse): median 16.7 ms, p95 16.8 ms, identical to before 7d. The 1–3
+  frames per shot over 50 ms happen equally without the effects.
+- Not done: a structure outline flash (outside the 7d ruling).
+
 ## `80cd0b7` — Blast Radius plan: track the 42px tablet power slider in 7f
 
 - 7e approved. The 768×1024 portrait power slider (42px wide; its − and +
