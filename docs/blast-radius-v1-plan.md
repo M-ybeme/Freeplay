@@ -196,6 +196,8 @@ comes before visual polish.
 - **Fold-specific:** check the cover screen (344 wide) and open screen in both orientations.
 
 ### 7f. Accessibility and consistency pass
+- **Tracked from 7e:** the power slider is 42px wide on a 768×1024 portrait tablet (its − and + are
+  44px). Make it at least 44px wide, or confirm the steppers are the target and record why.
 - **Two live regions:** a polite one for hints and results, and an assertive one only for turn changes
   and the match result. No per-frame announcements.
 - **Keyboard:** every action reachable; the How to play panel lists the keys; the weapon picker is a
