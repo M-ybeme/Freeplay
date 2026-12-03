@@ -16,6 +16,34 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `f7644c4` — Blast Radius: weapon picker and clearer shop (Phase 7c)
+
+- **Weapon picker:** the weapon button opens a sheet of all six weapons.
+  Basic ones are marked ∞ / unlimited; premium ones show rounds held,
+  holding limit and price, and an empty one stays readable but can't be
+  chosen ("None held: buy one in the Shop for N gems."). The button itself
+  shows an ∞ or ×N badge.
+- **Shop:** the row of item icons became one item button opening the same
+  sheet, grouped Structures then Premium rounds — the same order as the
+  1–N keys. Each row gives price, purpose (the rules data's blurb),
+  holding limit, what you hold, and the match's own reason it can't be
+  bought (`campBuyProblem`); each group says what buying/building does to
+  the turn, with Round 0 wording.
+- Selecting is inspection only: nothing is fired or bought from a sheet,
+  no hover tooltips, no per-purchase confirmation. Native modal
+  `<dialog>`: focus starts on the selected row, Esc/backdrop closes, focus
+  returns to the opener. Row text comes from pure `pickRows.ts` (8 tests).
+- No layout gains a row. Field height is identical in Fire and Shop mode
+  on all 12 tested sizes (e.g. 375×812 310→310 px, 344×882 341→341,
+  568×320 115→115, 1440×900 488→488); at ≤320 px containers the shop's
+  three rows are 44 px with Fire mode's 4.8 px gap. The now-dead
+  "wide shop" (4+ items) layout was removed.
+- Tips (7b follow-up) let field gestures pass through; only ✕ takes taps,
+  and the "?" stays reachable in compact landscape.
+- Known, unchanged: a weapon chosen but not yet fired isn't in the save
+  (saves replay the action log), so a reload shows the default weapon.
+  This predates 7c; the save format was left alone.
+
 ## `bc5dd8c` — Blast Radius: How to play and first-match tips (Phase 7b)
 
 - How to play: a native `<dialog>` opened with `showModal()`, so focus
