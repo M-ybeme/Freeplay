@@ -108,6 +108,9 @@ errors.
 
 Built in increments; each is small enough to review from screenshots.
 
+**Order (ruled after 7c):** 7a → 7b → 7c → **7e → 7d** → 7f. Battlefield size on constrained screens
+comes before visual polish.
+
 ### 7a. Game-state clarity and solo language (copy and state only)
 - **Solo naming:** "You" and "Computer (Level 5 · Veteran)" in the HUD, status, reveal and end screen.
   Two-player matches keep "Player 1/2".
@@ -180,6 +183,14 @@ Built in increments; each is small enough to review from screenshots.
   - battlefield at least 30% of the viewport at 568×320 (from 15%) and at least 40% at 830×690
     (from 25%);
   - portrait phones keep at least their current size.
+  - These are aims, not hard rules: don't force a percentage that makes aiming, weapon choice,
+    shopping or firing worse. Focus: 568×320, 640×360, 812×375 and fold-open 830×690 (use the spare
+    space below the field for the field itself, not more UI).
+- **Unchanged:** physics, trajectories, aiming sensitivity, terrain, weapons; the field's aspect
+  ratio and camera unless a reason is shown. No new persistent UI; portrait phones not made worse.
+- **Checks:** field pixel size and share of the viewport at every standard viewport, before and after;
+  touch/mouse mapping to the field after resizing; deployment, aiming, firing, shop, weapon picker,
+  computer turns, match end; full tests, typecheck, lint, build.
 - **Essential controls** (Fire/Ready, aim, power, weapon, shop) stay on screen without scrolling on
   every tested viewport, at least 44×44 px.
 - **Fold-specific:** check the cover screen (344 wide) and open screen in both orientations.
@@ -288,6 +299,8 @@ Known items to carry in:
 - adjacent AI levels not consistently ≥ 55% (accepted at Phase 6 review);
 - L10 buying a Heavy Mortar in most deployments under the full search (since trimmed);
 - dev functions in the bundle until 8b removes them.
+- Minor (accepted for v1.0): a weapon chosen but not fired resets to the default on reload, because
+  saves replay the action log. Don't change the save format for it.
 
 ### Phase 8 acceptance
 - 8a's repeatability criteria are met.

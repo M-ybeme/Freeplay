@@ -864,18 +864,6 @@
   border-color: var(--hot-pink);
 }
 
-/*
- * Landscape phones around 375 px tall: the side column already fills the
- * height, and the strip would push Fire under the footer. The HUD's turn
- * marker, Fire's label and the status line still say where the match stands.
- * (Shorter screens use the compact layout, which has room for it.)
- */
-@media (orientation: landscape) and (min-height: 371px) and (max-height: 440px) {
-  .br-phase {
-    display: none;
-  }
-}
-
 /* Not your turn: the controls stay in place, dimmed, and Fire says why. */
 .br-controls--idle {
   opacity: 0.6;
@@ -901,7 +889,7 @@
 }
 
 /* The compact landscape layout: one line for the strip, the result's sentence left to the status line. */
-@media (orientation: landscape) and (max-height: 370px) {
+@media (orientation: landscape) and (max-height: 440px) {
   .br-phase__turns {
     display: none;
   }
@@ -982,6 +970,22 @@
   color: var(--hot-pink);
 }
 
+/*
+ * Landscape screens up to 800px tall with the controls below the field
+ * (an open Fold, 1024x768): the end panel is taller than the controls it
+ * replaces, so it's tighter there, keeping Rematch above the footer.
+ */
+@media (orientation: landscape) and (max-height: 800px) {
+  .br-over {
+    gap: 0.25rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .br-over__title {
+    font-size: 1.2rem;
+  }
+}
+
 /* Round 0 (rules 6+): the cover between players reuses the result panel; its title is longer. */
 .br-curtain .br-over__title {
   font-size: 1.1rem;
@@ -1002,8 +1006,13 @@
  * at least as big as putting them below it; around 760px the two meet,
  * so switching there doesn't make the field jump. (1024x768 and taller
  * keep the controls below.)
+ *
+ * Except nearly square screens (an open Fold, 830x690): there the field is
+ * held back by width, not height, and the column beside it costs more than
+ * a row below it, so the controls go below (25% of the screen -> about 40%).
+ * Short phones on their side keep the column whatever their shape.
  */
-@media (orientation: landscape) and (max-height: 760px) {
+@media (orientation: landscape) and (max-height: 760px) and (min-aspect-ratio: 13/10), (orientation: landscape) and (max-height: 440px) {
   /* "Heavy Mortar", the longest name, fits the weapon button whole. */
   .br-weapon__name {
     font-size: 0.78rem;
@@ -1191,7 +1200,7 @@
  * stands beside angle and power, in a wider column. Every control stays
  * 44px.
  */
-@media (orientation: landscape) and (max-height: 370px) {
+@media (orientation: landscape) and (max-height: 440px) {
   /* The fortification spot ("On tank", "+34") shares a narrow row with two 44px arrows here. */
   .br-ctl--place .br-ctl__value output {
     font-size: 0.75rem;
@@ -1334,6 +1343,102 @@
     min-height: 44px;
   }
 
+}
+
+/* ---------- Phones on their side: a bigger field (Phase 7e) ---------- */
+
+/*
+ * The field keeps its 2:1 shape, so it is as big as the tighter of two
+ * limits allows: the height left under the marquee (with the status line
+ * under it, or beside it), and the width left beside the control column.
+ * On these screens width is usually the tighter one, so:
+ *  - the column is as narrow as its 44px controls and their values allow (14.5rem);
+ *  - the play area reaches 14px into the panel's side padding on each side;
+ *  - the height used is all of it down to the footer (play-h stops short
+ *    of the panel's own bottom padding);
+ *  - the HUD tiles take two lines, not three, and the phase strip is left
+ *    out (the HUD's turn marker, Fire's label and the status line still say
+ *    where the match stands), so the column fits above the footer
+ *    without scrolling.
+ */
+@media (orientation: landscape) and (max-height: 440px) {
+  .br__play {
+    --br-bleed: 1.75rem;
+    --br-side: 14.5rem;
+    --br-avail-h: calc(var(--play-h, 100vh) + var(--pad-bottom, 0px) + 2 * var(--bezel, 0px));
+    width: calc(100% + var(--br-bleed));
+    margin-inline: calc(var(--br-bleed) / -2);
+    grid-template-columns: auto minmax(var(--br-side), 1fr);
+  }
+
+  /* The status line (up to two lines) under the field. */
+  .br-field__view {
+    width: min(calc((var(--br-avail-h) - 2.75rem) * 2), calc(var(--play-w, 100vw) + var(--br-bleed) - var(--br-side) - 0.6rem));
+  }
+
+  .br-phase {
+    display: none;
+  }
+
+  /* The weapon and Shop buttons give up a little width (names wrap to two lines), so "45° ▶" fits whole between the angle arrows. */
+  .br-controls--shop {
+    grid-template-columns: minmax(0, 1fr) 4.75rem;
+  }
+
+  /* Name, then health and gems on one line. */
+  .br-player {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-items: center;
+    column-gap: 0.3rem;
+    row-gap: 0;
+  }
+
+  .br-player__name {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+}
+
+/*
+ * 371-440px tall (812x375): the field is held back by height, and the
+ * column has room under the controls, so the status line goes there and
+ * the field takes the whole height.
+ */
+@media (orientation: landscape) and (min-height: 371px) and (max-height: 440px) {
+  .br__play {
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "field hud"
+      "field side"
+      "field status";
+  }
+
+  .br-field__view {
+    width: min(calc(var(--br-avail-h) * 2), calc(var(--play-w, 100vw) + var(--br-bleed) - var(--br-side) - 0.6rem));
+  }
+
+  .br__status {
+    margin: 0;
+  }
+}
+
+/*
+ * Nearly square landscape screens (an open Fold, 830x690): the controls sit
+ * below the field (see the short-landscape layout's query), and the field
+ * is held back by height. It gets all of it: down to the footer rather than
+ * to the panel's bottom padding, and 24px of the panel's top padding.
+ * The players, phase strip, controls and status under it take about 12rem.
+ */
+@media (orientation: landscape) and (min-height: 441px) and (max-height: 760px) and (max-aspect-ratio: 13/10) {
+  .br__play {
+    margin-top: -1.5rem;
+  }
+
+  .br-field__view {
+    width: min(100%, calc((var(--play-h, 100vh) + var(--pad-bottom, 0px) + 2 * var(--bezel, 0px) + 1.5rem - 12rem) * 2));
+  }
 }
 
 /* ---------- New match ---------- */
