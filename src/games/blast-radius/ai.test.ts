@@ -271,10 +271,10 @@ describe("whole matches", () => {
     check(r);
     const mine = r.turns.filter((t) => t.player === 0);
     expect(mine.every((t) => t.taken === 0 && t.plan.expected?.taken === 0)).toBe(true);
-    // At first nothing it can fire gets through. (From Phase 6d it buys a Heavy Mortar to dig at the seal and is through
-    // by its third shot; before, it took four turns of basic shells.)
+    // At first nothing it can fire gets through. (From Phase 6d it fires a premium round to dig at the seal, bought then
+    // or, from 6e, in round 0, and is through by its third shot; before, it took four turns of basic shells.)
     expect(mine.slice(0, 2).every((t) => t.dealt === 0 && t.plan.expected?.dealt === 0)).toBe(true);
-    expect(mine.some((t) => t.plan.buys.length > 0)).toBe(true);
+    expect(mine.some((t) => !["mortar", "spike", "scatter"].includes(t.plan.action.weapon))).toBe(true);
     expect(r.match.winner).toBe(0);
   });
 

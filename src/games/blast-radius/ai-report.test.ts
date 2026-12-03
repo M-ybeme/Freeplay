@@ -448,3 +448,35 @@ describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6d report", () => {
     out("Examples", examples);
   }, 3_600_000);
 });
+
+describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6e report", () => {
+  it("round 0: the full deployment against setting up where it stands, at the same battle level", () => {
+    const rows: string[] = [];
+    for (const level of [5, 10] as Level[]) {
+      const full = aiBot(level);
+      const simple = aiBot(level, { deploySpots: 0 }, "simple");
+      let w = 0;
+      let l = 0;
+      let d = 0;
+      let margin = 0;
+      const kits: Record<string, number> = {};
+      for (const preset of PRESETS) {
+        for (const [i, seed] of [101, 202, 303].entries()) {
+          for (const seat of [0, 1] as const) {
+            const r = playMatch({ seed, preset, bots: seat === 0 ? [full, simple] : [simple, full], botSeed: i + 1 });
+            const win = r.match.winner;
+            if (win === seat) w += 1;
+            else if (win === "draw" || win === null) d += 1;
+            else l += 1;
+            margin += r.match.tanks.find((t) => t.id === seat)!.health - r.match.tanks.find((t) => t.id !== seat)!.health;
+            const dep = r.match.log.find((e) => e.kind === "deploy" && e.player === seat);
+            const k = dep && dep.kind === "deploy" ? dep.actions.filter((a) => a.kind === "buy").map((a) => a.item).join("+") || "keep" : "?";
+            kits[k] = (kits[k] ?? 0) + 1;
+          }
+        }
+      }
+      rows.push(`L${level}: full v simple ${w}-${l}-${d}, health margin ${margin}; kits ${Object.entries(kits).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+    }
+    out("Phase 6e: deployment, 6 maps x 3 seeds x both seats (W-L-D for the full deployment)", rows);
+  }, 3_600_000);
+});

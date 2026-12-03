@@ -106,7 +106,7 @@ describe("deployment", () => {
     expect(count(m.terrain.cells, REINFORCED)).toBeGreaterThan(count(before, REINFORCED) + 500);
     expect(reconciles(m)).toBe(true);
     expect(commitDeployment(m, stay(m, 0))).toBe("Deployment is over.");
-  });
+  }, 30_000); // ~2 s alone; over 5 s when the whole suite runs in parallel
 
   it("lets a player go in without buying anything, keeping their gems for the battle", () => {
     const m = newMatch(31, "rolling", RULES_6);

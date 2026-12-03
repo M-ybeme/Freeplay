@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGameStorage } from "../../hooks/useGameStorage";
 import { readJSON, writeJSON } from "../../services/storage/localStorage";
 import { COMPUTER_DELAY_MS, EMPTY_RECORD, addResult, type MatchRecord } from "../versus";
-import { LEVELS, PlanAborted, planTurnSliced, profile, simpleDeployment, type Level } from "./ai";
+import { LEVELS, PlanAborted, planTurnSliced, profile, type Level } from "./ai";
+import { planDeploymentSliced } from "./deployAi";
 import { ammoIn, holdingText, itemIn, shopItems, type ShopId } from "./armory";
 import { observe } from "./observe";
 import { deriveSeed } from "./rng";
@@ -435,18 +436,29 @@ export function useBlastRadius() {
     };
   }, [phase, match, reducedMotion, launch]);
 
-  // The computer's round 0 (simple for now: set up where it stands, keep the gems), then both are revealed.
+  // The computer's round 0 (Phase 6e: deployAi.ts), planned in slices like its turns, then both are revealed.
   const compDeploying = phase === "deploy" && computerDeploying(match);
   useEffect(() => {
     if (!compDeploying || !match.opponent) return;
-    const id = window.setTimeout(() => {
-      const p = match.opponent!.player;
-      if (commitDeployment(match, simpleDeployment(observe(match, p)))) commitDeployment(match, { x: Math.round(match.tanks[p].x), actions: [] });
+    let gone = false;
+    const p = match.opponent.player;
+    const level = isLevel(match.opponent.level) ? match.opponent.level : DEFAULT_LEVEL;
+    (async () => {
+      const t0 = performance.now();
+      const { plan } = await planDeploymentSliced(observe(match, p), profile(level), { aborted: () => gone });
+      await new Promise<void>((resolve) => window.setTimeout(resolve, Math.max(0, COMPUTER_DELAY_MS - (performance.now() - t0))));
+      if (gone) return;
+      // The match checks the orders as it checks a person's; if it ever refused them, set up where it stands.
+      if (commitDeployment(match, plan.orders)) commitDeployment(match, { x: Math.round(match.tanks[p].x), actions: [] });
       writeJSON(MATCH_KEY, saveOf(match));
       if (!match.deploy) reveal();
       bump();
-    }, COMPUTER_DELAY_MS);
-    return () => window.clearTimeout(id);
+    })().catch((e) => {
+      if (!(e instanceof PlanAborted)) throw e;
+    });
+    return () => {
+      gone = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compDeploying, match]);
 

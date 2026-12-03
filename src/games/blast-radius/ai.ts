@@ -118,6 +118,10 @@ export interface Profile {
   buyAmmo: boolean;
   /** Economy: how many kinds of fortification it thinks of building (0: it never builds). */
   buildOptions: number;
+  /** Round 0 (Phase 6e): how many places in its territory it compares for setting up (0: it sets up where it stands and keeps its gems). */
+  deploySpots: number;
+  /** Round 0: whether it thinks of spending its starting gems (structures, rounds) rather than keeping them all. */
+  deployKits: boolean;
 }
 
 /** The numbers for a level. Every one moves smoothly from 1 to 10; aiming (wind, hand) and tactics (what it thinks of) are separate sets. */
@@ -150,6 +154,9 @@ export function profile(level: Level): Profile {
     mineTargets: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4][level - 1],
     buyAmmo: level >= 3,
     buildOptions: [0, 0, 0, 0, 1, 1, 2, 2, 3, 3][level - 1],
+    // Round 0: levels 1-2 set up where they stand; from 3 it compares places, from 4 what to spend its gems on.
+    deploySpots: [0, 0, 3, 3, 4, 4, 5, 5, 6, 6][level - 1],
+    deployKits: level >= 4,
   };
 }
 
@@ -179,6 +186,8 @@ export function profile6a(level: Level): Profile {
     mineTargets: 0,
     buyAmmo: false,
     buildOptions: 0,
+    deploySpots: 0,
+    deployKits: false,
   };
 }
 
@@ -558,7 +567,7 @@ export function tacticalReasons(obs: Observation, cover: number, direct: Candida
 }
 
 /** The observation with the field as a shot left it (and, for the enemy's reply, seen from the other side). */
-function withWorld(obs: Observation, world: World, me = obs.me): Observation {
+export function withWorld(obs: Observation, world: World, me = obs.me): Observation {
   return { ...obs, me, terrain: world.terrain, tanks: world.tanks, gems: world.gems };
 }
 
@@ -663,7 +672,7 @@ function probeWeapons(obs: Observation): Weapon[] {
   return obs.rules.arsenal.slice(0, 2).filter((w) => !w.mound && w.damage > 0);
 }
 
-interface Probe {
+export interface Probe {
   /** Damage of the best shot found (plus a kill's worth). */
   value: number;
   /** Aims that worked, per weapon id, to start the next search from. */
@@ -678,7 +687,7 @@ interface Probe {
  * small grid), then the closest played out in full. Exact aim: it's an
  * estimate of what's possible, not a plan.
  */
-function* probeBest(obs: Observation, wind: number, budget: number, starts: Map<string, Aim[]> | null): Generator<void, Probe> {
+export function* probeBest(obs: Observation, wind: number, budget: number, starts: Map<string, Aim[]> | null): Generator<void, Probe> {
   const objective = strikeObjective(obs);
   let tries = 0;
   let best: { weapon: Weapon; sol: Solution } | null = null;
@@ -1110,12 +1119,17 @@ export function yieldToBrowser(): Promise<void> {
  * can, and normal plans finish long before it.
  */
 export async function planTurnSliced(obs: Observation, prof: Profile, seed: number, opts: SliceOptions = {}): Promise<{ plan: TurnPlan; stats: SlicedStats }> {
+  const ctl: PlanControl = { stop: false };
+  const { value, stats } = await runSliced(planTurnSteps(obs, prof, seed, ctl), ctl, opts);
+  return { plan: value, stats };
+}
+
+/** Runs any stepped plan (a turn, a deployment) spread over frames: see planTurnSliced. */
+export async function runSliced<T>(g: Generator<void, T>, ctl: PlanControl, opts: SliceOptions = {}): Promise<{ value: T; stats: SlicedStats }> {
   const sliceMs = opts.sliceMs ?? 6;
   const limitMs = opts.limitMs ?? 5000;
   const now = opts.now ?? (() => performance.now());
   const pause = opts.pause ?? yieldToBrowser;
-  const ctl: PlanControl = { stop: false };
-  const g = planTurnSteps(obs, prof, seed, ctl);
   const t0 = now();
   const stats: SlicedStats = { wallMs: 0, busyMs: 0, slices: 0, longestSliceMs: 0, cutShort: false };
   for (;;) {
@@ -1128,7 +1142,7 @@ export async function planTurnSliced(obs: Observation, prof: Profile, seed: numb
     stats.longestSliceMs = Math.max(stats.longestSliceMs, used);
     if (r.done) {
       stats.wallMs = now() - t0;
-      return { plan: r.value, stats };
+      return { value: r.value, stats };
     }
     if (!ctl.stop && now() - t0 > limitMs) {
       ctl.stop = true;
