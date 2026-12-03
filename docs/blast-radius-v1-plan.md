@@ -266,6 +266,13 @@ comes before visual polish.
 
 ## Phase 8 — v1.0 release verification (starts only after Phase 7 is approved)
 
+**Ruled when 7f was approved:** 8a first and stop for review (test-on-edit hook, suite reliability,
+production bundle without dev helpers, the shell's Free Play blink made static, the 6× throttle frame
+spikes profiled); then 8b (gameplay and device flows, plus a manual checklist for a Galaxy Z Fold 8 and a
+desktop PC; physical-device results only when actually performed); then 8c (release-readiness report).
+Classify Blocker/Major/Minor/Cosmetic and separate verified defects from suspected ones. No new features;
+balance changes only for a clear exploit or broken mechanic. No v1.0 tag or announcement without approval.
+
 ### 8a. Repeatable test suite
 - **Measure** each test over 2.5 s, alone and in parallel, to confirm or reject contention as the cause.
   Look for any test whose cost grew with a recent change.
@@ -307,6 +314,10 @@ comes before visual polish.
   Scatter, Heavy Mortar and a collapse), identical with or without the 7d effects. Profile where they
   come from (terrain settle, collapse, texture upload) before changing anything; don't change physics
   for presentation. Phase 7 acceptance item 6's throttle check depends on this.
+- **Profiled in 8a** (`docs/blast-radius-8a-report.md`): the numbers above came from the dev server.
+  In production there's at most one long frame per heavy shot (50–83 ms at 6×, none over 33 ms at
+  1×), and 72–83% of it is `carveBlast`'s terrain work. GC is ≤2 ms. Not changed; the 8b device
+  play-through decides whether a result-identical speed-up of `carveBlast` is needed.
 
 ### 8c. Exploits and broken situations (fix only what's demonstrably broken)
 Probe each case and record the result:

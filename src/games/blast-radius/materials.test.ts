@@ -375,9 +375,14 @@ describe("speed", () => {
       [55, 20],
     ];
     for (const [r, reps] of cases) {
-      const start = performance.now();
-      for (let i = 0; i < reps; i++) carveBlast(t, 100 + i * 25.3, 300 + (i % 5) * 9.7, r, RESIST);
-      const per = (performance.now() - start) / reps;
+      // Best of three passes on fresh copies (Phase 8a): one pass slowed by a busy machine doesn't fail it.
+      let per = Infinity;
+      for (let pass = 0; pass < 3; pass++) {
+        const g = { ...t, cells: t.cells.slice() };
+        const start = performance.now();
+        for (let i = 0; i < reps; i++) carveBlast(g, 100 + i * 25.3, 300 + (i % 5) * 9.7, r, RESIST);
+        per = Math.min(per, (performance.now() - start) / reps);
+      }
       console.log(`carveBlast r=${r} in mixed hard ground: ${per.toFixed(2)} ms per blast`);
       expect(per).toBeLessThan(r <= 30 ? 8 : 25);
     }

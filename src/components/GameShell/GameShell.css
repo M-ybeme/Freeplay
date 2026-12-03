@@ -297,23 +297,13 @@
   margin-left: 0.4em;
   color: var(--toxic);
   text-shadow: 0 0 8px rgba(140, 255, 0, 0.5);
-  animation: game-shell-blink 2.4s steps(1) infinite;
-}
-
-@keyframes game-shell-blink {
-  0%,
-  70% {
-    opacity: 1;
-  }
-  85% {
-    opacity: 0.35;
-  }
+  /* Static (Blast Radius Phase 8a): it used to blink forever on every game
+     page, which WCAG 2.2.2 says needs a way to stop on the page itself. */
 }
 
 @media (prefers-reduced-motion: reduce) {
   .game-shell__title,
-  .game-shell__panel,
-  .game-shell__credits-value {
+  .game-shell__panel {
     animation: none;
   }
 }

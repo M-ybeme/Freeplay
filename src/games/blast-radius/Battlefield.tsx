@@ -1155,7 +1155,7 @@ export function Battlefield(props: Props) {
           className={`br-field__canvas${props.tool ? " br-field__canvas--edit" : ""}`}
           tabIndex={0}
           aria-label={
-            props.tool
+            import.meta.env.DEV && props.tool
               ? "Battlefield. Development tools are on: tap the ground to change it."
               : "Battlefield. Drag to aim: along the barrel for power, across it to turn. Arrow keys aim and set power, Space fires."
           }

@@ -265,13 +265,18 @@ describe("collision geometry", () => {
 
 describe("speed", () => {
   it("generates a battlefield and carves craters quickly", () => {
-    const t0 = performance.now();
-    for (let s = 0; s < 30; s++) generateBattlefield(s);
-    const gen = (performance.now() - t0) / 30;
-    const t = generateBattlefield(7).terrain;
-    const t1 = performance.now();
-    for (let i = 0; i < 200; i++) carveCircle(t, 100 + i * 5, 350, 55);
-    const carve = (performance.now() - t1) / 200;
+    // Best of three (Phase 8a): a busy machine (the full suite runs 15 workers) slows one pass, not all three.
+    let gen = Infinity;
+    let carve = Infinity;
+    for (let pass = 0; pass < 3; pass++) {
+      const t0 = performance.now();
+      for (let s = 0; s < 30; s++) generateBattlefield(s);
+      gen = Math.min(gen, (performance.now() - t0) / 30);
+      const t = generateBattlefield(7).terrain;
+      const t1 = performance.now();
+      for (let i = 0; i < 200; i++) carveCircle(t, 100 + i * 5, 350, 55);
+      carve = Math.min(carve, (performance.now() - t1) / 200);
+    }
     // Generous ceilings for slow CI machines; typical numbers are far lower.
     expect(gen).toBeLessThan(60);
     expect(carve).toBeLessThan(3);

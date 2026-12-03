@@ -97,6 +97,15 @@ function restingPhase(m: Match): Phase {
 }
 
 const MATCH_KEY = "freeplay:blast-radius:match";
+
+/**
+ * Development helpers (editing the ground, granting gems, loading a seed)
+ * exist only in dev builds. Vite replaces this with `false` in production,
+ * so their bodies are dropped from the bundle and the returned functions do
+ * nothing (Phase 8a).
+ */
+const DEV = import.meta.env.DEV;
+const noop = () => {};
 /** How long the result of a shot stays on screen before the next turn. */
 export const TURN_PAUSE_MS = 1200;
 export const REDUCED_TURN_PAUSE_MS = 600;
@@ -483,7 +492,7 @@ export function useBlastRadius() {
 
   const edit = useCallback(
     (e: TerrainEdit) => {
-      if (phase !== "aim") return;
+      if (!DEV || phase !== "aim") return;
       const s = applyEdit(match, e);
       if (!s) {
         setMessage(e.kind === "dirt" ? "Nothing to add there: it's already solid." : "Nothing there to destroy.");
@@ -684,7 +693,7 @@ export function useBlastRadius() {
     confirmNewMatch: () => pendingNew !== null && start(newSeed(), pendingNew.preset, pendingNew.solo ? { player: 1, level } : null),
     cancelNewMatch: () => setPendingNew(null),
     /** Development: replay a particular battlefield. */
-    loadSeed: (seed: number) => start(seed >>> 0, choice, players === "solo" ? { player: 1, level } : null),
+    loadSeed: DEV ? (seed: number) => start(seed >>> 0, choice, players === "solo" ? { player: 1, level } : null) : noop,
     /** 1 player or 2 for the next match, and the computer's level (1-10) for the next solo match. */
     players,
     level,
@@ -696,13 +705,15 @@ export function useBlastRadius() {
     /** The computer is taking its turn or deploying: nothing a person presses acts. */
     computerBusy: phase === "think" || compDeploying,
     /** Development: give the current player gems, to try the shop. */
-    grantGems: (amount: number) => {
-      if (phase !== "aim" || !match.rules.shop) return;
-      grant(match, match.turn, amount);
-      writeJSON(MATCH_KEY, saveOf(match));
-      setMessage(`${NAMES[match.turn]} is given ${amount} gems.`);
-      bump();
-    },
+    grantGems: DEV
+      ? (amount: number) => {
+          if (phase !== "aim" || !match.rules.shop) return;
+          grant(match, match.turn, amount);
+          writeJSON(MATCH_KEY, saveOf(match));
+          setMessage(`${NAMES[match.turn]} is given ${amount} gems.`);
+          bump();
+        }
+      : noop,
     /** Firing, or building (rules 5+). Building starts with the fortification placed in front of the tank. */
     mode,
     setMode: (m: "fire" | "build") => {
