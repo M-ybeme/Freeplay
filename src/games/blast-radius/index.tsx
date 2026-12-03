@@ -4,7 +4,7 @@ import { BlastRadius } from "./BlastRadius";
 export const definition: GameDefinition = {
   id: "blast-radius",
   name: "Blast Radius",
-  description: "Turn-based artillery on a battlefield you blow apart. (In development: battlefield sandbox.)",
+  description: "Turn-based artillery on a battlefield you blow apart. Play the computer or a friend.",
   category: "arcade",
   size: "wide",
   orientation: "any",

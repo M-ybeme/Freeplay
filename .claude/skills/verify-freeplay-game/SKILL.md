@@ -14,9 +14,15 @@ because any automated check flagged it.
 
 ```bash
 npm test
-npm run build
+npm run test:browser   # builds, then the permanent browser regression (Blast Radius mid-flight reloads)
 rm -rf dist   # build output isn't committed; clean it up after checking it succeeded
 ```
+
+`test:browser` guards a Major defect found in Blast Radius Phase 8b (a
+reload during a shot took the shot back). Run it for any change to Blast
+Radius saving, turns, records, or the shared storage code, and before
+every release. Add new browser regressions to `scripts/browser-regression.mjs`
+rather than leaving them as throwaway scripts.
 
 Fix failures before doing anything else. (If a `PostToolUse` hook is
 active, it's already running tests after every source edit — this step

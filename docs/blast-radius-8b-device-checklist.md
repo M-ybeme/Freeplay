@@ -3,7 +3,9 @@
 For you to run on the **Galaxy Z Fold 8** and the **desktop PC**. Nothing here has been run on a
 physical device yet. Results count only once you report them.
 
-Use the production site or installed app, not the dev server. Before you start, make sure the
+Use the production build, not the dev server. How to run it on the Fold and the PC (Wi-Fi, or USB
+port forwarding for install and offline) is in `docs/blast-radius-v1.0-release.md`, "Running the
+release candidate". Before you start, make sure the
 build you test includes the Phase 8b commit (its save fix: CHANGELOG entry "Blast Radius: gameplay
 and device verification (Phase 8b)"). If the installed app is older, reload once online so the
 service worker updates it.
@@ -72,6 +74,7 @@ player can't do or can't learn something), **Minor** (harder than it should be),
 | E4 | Reload during the **pause right after the winning shot**. | Result shows; the win counts **once** (check the record under the level selector). |
 | E5 | **Installed app:** switch to another app for a minute during your turn, then come back. Then during the computer's turn. | The match is where you left it; the computer finishes its turn once; no frozen screen. |
 | E6 | Turn the screen off for a minute mid-match, then back on. | As E5. |
+| E7 | In Round 0, move the tank and buy something, then reload **before** pressing Ready. | Known Minor issue: the draft is lost and a new battlefield starts (solo). Report only if it does something else, such as losing a match already in battle. |
 
 ## F. Performance
 

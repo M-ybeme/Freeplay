@@ -31,7 +31,13 @@ npm run dev      # start the dev server
 npm test         # run the test suite (vitest)
 npm run build    # type-check and production build
 npm run preview  # serve the production build locally
+npm run test:browser  # build, then the browser regression (installed Chrome or Edge)
 ```
+
+`npm test` runs everything in Vitest (`test:quick` skips the slow AI simulations).
+`npm run test:browser` checks, in a real browser against the production build,
+that reloading while a Blast Radius shot is in flight never takes the shot back
+or counts it twice (`scripts/browser-regression.mjs`). Run it before a release.
 
 ## Structure
 

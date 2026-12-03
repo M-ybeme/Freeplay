@@ -158,7 +158,7 @@ shot ends. Key presses were made every 40 ms through the shot, measuring how lon
 | Minor | Suspected | That frame may be a visible hitch on the Fold. Needs checklist F1–F2. |
 | Minor | Not verified | Real screen-reader speech (NVDA/Narrator). Checklist H. |
 | Minor | Not verified | Physical touch, the Fold's screens, rotation and folding mid-match, app switching. Checklist A–F. |
-| Cosmetic | Verified, not changed | Reloading in Round 0 *before anything is committed* gives a new battlefield, because a match isn't saved until its first committed action. Nothing is lost (nothing was committed), and New match does the same thing legitimately. Not an exploit worth a change. |
+| Minor (reclassified in 8c) | Verified, not changed | Reloading in Round 0 *before Ready* loses the draft. 8c verified: in solo, or for Player 1, the tank position, purchases and built fortifications are lost and a **new battlefield** starts; in two-player, Player 2's draft is lost while Player 1's orders are kept. Nothing committed is lost. See `docs/blast-radius-v1.0-release.md`, Known issues. |
 | Cosmetic | Measurement note | The touch-target script reports Help section headings scrolled out of Help's own scroll area as "0×0 hit". Its probe point lands outside the scroll box. No change since 7f. |
 | — (shared Freeplay) | Known, not Blast Radius | Home's "Insert coin" and the game cards' attract text blink forever (WCAG 2.2.2). Reduced motion stops them. Recorded separately; checklist I1. |
 
