@@ -16,6 +16,33 @@ When adding an entry for a new game or feature, copy the pattern below:
 
 ---
 
+## `34fd88f` — Blast Radius: gameplay and device verification (Phase 8b)
+
+- **Fixed a reload exploit.** A shot or build was saved only when it
+  finished, so reloading (or leaving) while it flew took back the shot, the
+  premium round and the turn. A solo player could watch a shot and re-aim.
+  Now the match is saved the moment the shot or build starts, and a reload
+  replays it to the end, with a result identical to an uninterrupted shot.
+  A small `unrecorded` marker (seed + log length) makes sure a solo result
+  whose final shot was mid-flight is still counted exactly once. Old saves
+  have no marker, so they can't be counted twice. The log format and replay
+  are unchanged.
+- Verified, not changed:
+  - 10 complete browser matches on the production build, played through
+    the real UI: levels 1/3/5/7/10, 3 two-player matches, all six maps,
+    phone, tablet and desktop sizes;
+  - 72 headless matches with invariants checked every turn (gem ledger,
+    holding limits, tank positions, save/restore round trip): 0 problems;
+  - turn-limit draws and health wins;
+  - shop and build refusals, and premium rounds used exactly once;
+  - a bunker sealed with Dirt Bombs can still be breached.
+- Production performance: 1× never goes over 17 ms per frame. At 6× there
+  is one 67 ms frame at a Heavy Mortar's impact (accepted in 8a); input is
+  delayed by up to 72 ms there, never lost, and turn handover is unaffected.
+- Not done here: physical devices and real screen-reader speech (NVDA isn't
+  installed). Both are in `docs/blast-radius-8b-device-checklist.md`, for
+  the owner. Full results: `docs/blast-radius-8b-report.md`.
+
 ## `d1c4c48` — Blast Radius: release tooling and readiness (Phase 8a)
 
 - The test-on-edit hook now runs only the tests that matter for the edited
