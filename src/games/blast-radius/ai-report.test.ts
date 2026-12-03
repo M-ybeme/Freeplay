@@ -1,9 +1,10 @@
 import { describe, it } from "vitest";
 import { LEVELS, planTurn, profile, profile6a, simpleDeployment, type Level, type Profile } from "./ai";
-import { aiBot, aiBot6a, executePlan, playMatch, type Bot, type MatchResult, type TurnRecord } from "./aiMatch";
+import { aiBot, aiBot6a, executePlan, finishPlan, playMatch, type Bot, type MatchResult, type TurnRecord } from "./aiMatch";
+import { intent } from "./aiEconomy";
 import { SCENARIOS as TACTICS, exchange, fireOn, twoTurns } from "./aiScenarios";
 import { BRAWLER, IDLE, RANDOM, TURTLE } from "./baselines";
-import { applyEdit, commitDeployment, finishEdit, finishTurn, newMatch, restore, saveOf, type Match } from "./logic";
+import { applyEdit, commitDeployment, finishEdit, newMatch, restore, saveOf, type Match } from "./logic";
 import { observe } from "./observe";
 import { rulesFor } from "./rules";
 import { runShot, damageTaken } from "./shot";
@@ -122,10 +123,11 @@ function scenarioRow(sc: Scenario, label: string, prof: Profile): string {
     weapons.set(plan.action.weapon, (weapons.get(plan.action.weapon) ?? 0) + 1);
     const copy = restore(saveOf(m));
     copy.wind = m.wind;
-    const { sim } = executePlan(copy, plan);
+    const done = executePlan(copy, plan);
+    const { sim } = done;
     runShot(sim);
     const d = damageTaken(sim);
-    finishTurn(copy, sim);
+    finishPlan(copy, done);
     real.push(d[1]);
     self.push(d[0]);
   }
@@ -367,4 +369,82 @@ describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6b report", () => {
     rows.push(`Winner: ${r.match.winner === null ? "none" : r.match.winner === "draw" ? "draw" : r.match.winner === 0 ? "L10" : "Turtle"}`);
     out("L10 against the Turtle, rolling hills, seed 303", rows);
   }, 600_000);
+});
+
+describe.runIf(import.meta.env.VITE_AI_REPORT)("Phase 6d report", () => {
+  /** Whole matches for `bot` against `opp`, every map, two seeds, both seats: what it did with its turns. */
+  function economy(bot: Bot, opp: Bot, examples: string[], tag: string): string {
+    const kinds: Record<string, number> = { attack: 0, premium: 0, "buy+fire": 0, mine: 0, build: 0 };
+    let turns = 0;
+    let mined = 0;
+    let collected = 0;
+    let spentAmmo = 0;
+    let spentForts = 0;
+    let bought = 0;
+    let firedPremium = 0;
+    let heldEnd = 0;
+    let dealt = 0;
+    let self = 0;
+    let w = 0;
+    let l = 0;
+    let d = 0;
+    const lengths: number[] = [];
+    const ms: number[] = [];
+    for (const preset of PRESETS) {
+      for (const [i, seed] of [101, 202].entries()) {
+        for (const seatOf of [0, 1] as const) {
+          const r = playMatch({ seed, preset, bots: seatOf === 0 ? [bot, opp] : [opp, bot], botSeed: i + 1 });
+          const rules = r.match.rules;
+          const priceOf = (id: string) => (rules.armory ?? []).find((a) => a.id === id)?.price ?? (rules.shop ?? []).find((f) => f.id === id)?.price ?? 0;
+          lengths.push(r.match.turnNumber);
+          if (r.match.winner === seatOf) w += 1;
+          else if (r.match.winner === "draw" || r.match.winner === null) d += 1;
+          else l += 1;
+          heldEnd += r.match.purse[seatOf];
+          collected += r.match.gems.filter((g) => g.taken === seatOf).reduce((a, g) => a + g.value, 0);
+          for (const t of r.turns) {
+            if (t.player !== seatOf) continue;
+            turns += 1;
+            ms.push(t.ms);
+            dealt += t.dealt;
+            self += t.taken;
+            const k = intent(t.plan);
+            kinds[k] += 1;
+            for (const b of t.plan.buys) {
+              if ((rules.armory ?? []).some((a) => a.id === b)) {
+                spentAmmo += priceOf(b);
+                bought += 1;
+              } else spentForts += priceOf(b);
+            }
+            if (!["mortar", "spike", "scatter"].includes(t.plan.action.weapon) && !t.plan.build) firedPremium += 1;
+            if (k === "mine") mined += t.plan.expected?.mined ?? 0;
+            if (k !== "attack" && k !== "premium" && examples.filter((e) => e.startsWith(`${tag} `)).length < 3) {
+              examples.push(`${tag} ${preset} seed ${seed} T${t.turnNumber}: ${k}${t.plan.buys.length ? ` (${t.plan.buys.join(", ")})` : ""}${t.plan.build ? ` ${t.plan.build.item}, keeps off ${t.plan.build.prevented}` : ""}; fired ${t.plan.action.weapon}, dealt ${t.dealt}${k === "mine" ? `, expected ${t.plan.expected?.mined ?? 0} gems` : ""}${t.plan.buildCheck ? ` [${t.plan.buildCheck}]` : ""}`);
+            }
+          }
+        }
+      }
+    }
+    const share = (k: string) => pct(kinds[k], turns);
+    return (
+      `${tag}: ${w}-${l}-${d}; turns ${turns} (attack ${share("attack")}, held premium ${share("premium")}, buy+fire ${share("buy+fire")}, mine ${share("mine")}, build ${share("build")}); ` +
+      `gems collected ${collected} (mining shots expected ${mined}), spent ammo ${spentAmmo} / forts ${spentForts}, held at end ${f1(heldEnd / lengths.length)}/match; rounds bought ${bought}, premium fired ${firedPremium}; ` +
+      `dealt ${f1(dealt / turns)} self-damage ${f1(self / turns)} per turn; length avg ${f1(avg(lengths))} (min ${Math.min(...lengths)}, max ${Math.max(...lengths)}); plan ms avg ${f1(avg(ms))} max ${Math.round(Math.max(...ms))}`
+    );
+  }
+
+  it("the economy in whole matches: each level against itself without it, and both against the Turtle", () => {
+    const examples: string[] = [];
+    const mirror: string[] = [];
+    const turtle: string[] = [];
+    for (const level of [2, 4, 6, 8, 10] as Level[]) {
+      const plain = aiBot(level, { economy: false }, `Level ${level} no economy`);
+      mirror.push(economy(aiBot(level), plain, examples, `L${level} v no-econ`));
+      turtle.push(economy(aiBot(level), TURTLE, examples, `L${level} v Turtle`));
+      turtle.push(economy(plain, TURTLE, [], `L${level} no-econ v Turtle`));
+    }
+    out("Phase 6d: economy v the same level without it (6 maps x 2 seeds x both seats; W-L-D for the first named)", mirror);
+    out("Phase 6d: with and without the economy against the Turtle", turtle);
+    out("Examples", examples);
+  }, 3_600_000);
 });

@@ -1,7 +1,7 @@
 import { planTurn, simpleDeployment, type Profile, type TurnPlan } from "./ai";
-import { executePlan, type Bot } from "./aiMatch";
+import { executePlan, finishPlan, type Bot } from "./aiMatch";
 import { applyBuild, planBuild, type FortId } from "./fortify";
-import { commitDeployment, finishTurn, newMatch, type Match } from "./logic";
+import { commitDeployment, newMatch, type Match } from "./logic";
 import { deriveSeed } from "./rng";
 import { observe } from "./observe";
 import { damageTaken, runShot } from "./shot";
@@ -57,14 +57,14 @@ export function fortify(m: Match, id: PlayerId, item: FortId, x?: number): boole
 }
 
 /** Lets tanks settle after the ground was changed, without the fall costing health. */
-function settle(m: Match): void {
+export function settle(m: Match): void {
   const health = m.tanks.map((t) => t.health);
   settleTanks(m.terrain, m.tanks);
   m.tanks.forEach((t, i) => (t.health = health[i]));
 }
 
 /** Seals the enemy in a shell of `material`, `thick` cells thick, round an open pocket. */
-function shell(m: Match, material: number, thick: number): void {
+export function shell(m: Match, material: number, thick: number): void {
   const e = m.tanks[1];
   const cx = Math.round(e.x);
   const cy = Math.round(e.y - 8);
@@ -203,9 +203,10 @@ export interface Fired {
 /** Fires a plan in the scenario for real (the true wind, the real rules) and ends the turn; changes the match. */
 export function fireOn(m: Match, plan: TurnPlan): Fired {
   const enemy = m.tanks[1].health;
-  const { sim } = executePlan(m, plan);
+  const done = executePlan(m, plan);
+  const { sim } = done;
   runShot(sim);
-  finishTurn(m, sim);
+  finishPlan(m, done);
   const dmg = damageTaken(sim);
   const fall = sim.events.reduce((n, e) => n + (e.kind === "damage" && e.id === 1 && e.cause === "fall" ? e.amount : 0), 0);
   return { dealt: dmg[1], taken: dmg[0], fall, kill: dmg[1] >= enemy };
@@ -242,9 +243,9 @@ export interface Exchange {
 export function exchange(m: Match, plan: TurnPlan, prof: Profile, enemy: Bot, seed = 1): Exchange {
   const start = m.tanks.map((t) => t.health);
   const play = (p: TurnPlan) => {
-    const { sim } = executePlan(m, p);
-    runShot(sim);
-    finishTurn(m, sim);
+    const done = executePlan(m, p);
+    runShot(done.sim);
+    finishPlan(m, done);
   };
   play(plan);
   if (m.winner === null) play(enemy.turn(observe(m, 1), deriveSeed(seed, 501)));

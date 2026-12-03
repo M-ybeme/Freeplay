@@ -24,7 +24,7 @@ import { AIR, cellAt, surfaceY, type Terrain } from "./terrain";
  * no damage yet.
  */
 
-export type TargetKind = "strike" | "breach" | "undermine";
+export type TargetKind = "strike" | "breach" | "undermine" | "mine";
 
 export interface Target {
   kind: TargetKind;

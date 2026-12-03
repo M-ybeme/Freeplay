@@ -4,7 +4,7 @@ import ballisticsSource from "./ballistics.ts?raw";
 import baselinesSource from "./baselines.ts?raw";
 import observeSource from "./observe.ts?raw";
 import { fallbackAim, planTurn, planTurnSliced, profile, simpleDeployment, strikeObjective, type Level } from "./ai";
-import { aiBot, executePlan, playMatch, type Bot, type MatchResult } from "./aiMatch";
+import { aiBot, executePlan, finishPlan, playMatch, type Bot, type MatchResult } from "./aiMatch";
 import { solve } from "./ballistics";
 import { IDLE, TURTLE } from "./baselines";
 import { applyEdit, commitDeployment, finishEdit, finishTurn, newMatch, nextWind, restore, saveOf, type Match } from "./logic";
@@ -32,9 +32,9 @@ function deployed(seed: number, preset: Preset): Match {
 function playTurns(m: Match, bots: [Bot, Bot], n: number, botSeed = 5): void {
   for (let i = 0; i < n && m.winner === null; i++) {
     const plan = bots[m.turn].turn(observe(m, m.turn), botSeed * 1000 + m.turnNumber);
-    const { sim } = executePlan(m, plan);
-    runShot(sim);
-    finishTurn(m, sim);
+    const done = executePlan(m, plan);
+    runShot(done.sim);
+    finishPlan(m, done);
   }
 }
 
@@ -208,7 +208,7 @@ describe("plans", () => {
 
   it("fall back on a plain shot with the first basic weapon when the search finds nothing", () => {
     const m = deployed(6, "rolling");
-    const plan = planTurn(observe(m, 0), { ...profile(5), tries: 0, targetTries: 0 }, 1);
+    const plan = planTurn(observe(m, 0), { ...profile(5), tries: 0, targetTries: 0, buildOptions: 0 }, 1);
     expect(plan.fallback).toBe(true);
     expect(plan.action).toEqual({ kind: "shot", weapon: m.rules.arsenal[0].id, aim: fallbackAim(observe(m, 0)) });
     const { sim, refused } = executePlan(m, plan);
@@ -271,8 +271,10 @@ describe("whole matches", () => {
     check(r);
     const mine = r.turns.filter((t) => t.player === 0);
     expect(mine.every((t) => t.taken === 0 && t.plan.expected?.taken === 0)).toBe(true);
-    // At first nothing it can fire gets through.
-    expect(mine.slice(0, 4).every((t) => t.dealt === 0 && t.plan.expected?.dealt === 0)).toBe(true);
+    // At first nothing it can fire gets through. (From Phase 6d it buys a Heavy Mortar to dig at the seal and is through
+    // by its third shot; before, it took four turns of basic shells.)
+    expect(mine.slice(0, 2).every((t) => t.dealt === 0 && t.plan.expected?.dealt === 0)).toBe(true);
+    expect(mine.some((t) => t.plan.buys.length > 0)).toBe(true);
     expect(r.match.winner).toBe(0);
   });
 
@@ -280,9 +282,11 @@ describe("whole matches", () => {
     const r = playMatch({ seed: 301, preset: "flats", bots: [aiBot(7), IDLE], botSeed: 4, prepare: (m) => encase(m, 0) });
     check(r);
     for (const t of r.turns.filter((t) => t.player === 0)) {
-      const scored = t.plan.candidates.filter((c) => c.outcome);
+      // Among the basic weapons, the least harmful. A premium round that would hurt it a point less isn't worth spending
+      // (Phase 6d: a round costs its price in gems; measured here, a Breacher saving 1 health was rightly kept).
+      const scored = t.plan.candidates.filter((c) => c.outcome && !c.ammoCost);
       const least = Math.min(...scored.map((c) => c.outcome!.taken));
-      expect(t.plan.expected!.taken).toBe(least);
+      expect(t.plan.expected!.taken).toBeLessThanOrEqual(least);
     }
   });
 });

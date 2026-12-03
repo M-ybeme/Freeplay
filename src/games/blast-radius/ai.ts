@@ -1,9 +1,11 @@
-import { shopItems, type ShopId } from "./armory";
+import { shopItems, type AmmoId, type ShopId } from "./armory";
 import { solveSteps, traceShot, type Solution, type TraceCache } from "./ballistics";
 import { applyOrders, nearestEmplacement, type DeployOrders } from "./deploy";
+import { applyBuild, defaultSpot, enemySide, planBuild, type FortId } from "./fortify";
+import { settleGems } from "./gems";
 import { worldOf, type Observation, type World } from "./observe";
 import { weaponIn } from "./rules";
-import { fallDamageBelow, protection, sideOfUs, strikeObjective, tacticalTargets, type Target, type TargetKind } from "./tactics";
+import { fallDamageBelow, pointObjective, protection, sideOfUs, strikeObjective, tacticalTargets, type Target, type TargetKind } from "./tactics";
 import { deriveSeed, makeRng, type Rng } from "./rng";
 import { blastDamage, coverFor, startShot, stepShot, type Aim, type Impact, type ShotSim } from "./shot";
 import { distanceToTank, MAX_FALL_DAMAGE, type PlayerId } from "./tanks";
@@ -108,6 +110,14 @@ export interface Profile {
   replies: boolean;
   /** Tactics: tries for each of those follow-up or reply searches. */
   probeTries: number;
+  /** Economy (Phase 6d): whether gems count in its sums at all: what a shot mines, what a round or structure costs in gems it could have kept. */
+  economy: boolean;
+  /** Economy: how many visible gem deposits it thinks of aiming at (0: it only mines by accident). */
+  mineTargets: number;
+  /** Economy: whether it thinks of buying a premium round to fire this turn. */
+  buyAmmo: boolean;
+  /** Economy: how many kinds of fortification it thinks of building (0: it never builds). */
+  buildOptions: number;
 }
 
 /** The numbers for a level. Every one moves smoothly from 1 to 10; aiming (wind, hand) and tactics (what it thinks of) are separate sets. */
@@ -135,6 +145,11 @@ export function profile(level: Level): Profile {
     followUps: [0, 0, 1, 2, 2, 3, 3, 4, 4, 5][level - 1],
     replies: level >= 7,
     probeTries: Math.round(36 - 12 * weak), // 24 .. 36
+    // The economy: levels 1-2 just attack; 3-4 see simple mining and buying; from 5 it also weighs building against attacking, and looks at more options as it goes up.
+    economy: level >= 3,
+    mineTargets: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4][level - 1],
+    buyAmmo: level >= 3,
+    buildOptions: [0, 0, 0, 0, 1, 1, 2, 2, 3, 3][level - 1],
   };
 }
 
@@ -160,6 +175,10 @@ export function profile6a(level: Level): Profile {
     followUps: 0,
     replies: false,
     probeTries: 0,
+    economy: false,
+    mineTargets: 0,
+    buyAmmo: false,
+    buildOptions: 0,
   };
 }
 
@@ -172,6 +191,8 @@ export interface Outcome {
   fall: number;
   kill: boolean;
   suicide: boolean;
+  /** Value of the visible gems it would collect (buried ones it can't know about). */
+  mined?: number;
 }
 
 export interface Candidate {
@@ -202,6 +223,8 @@ export interface Candidate {
   reply?: number | null;
   /** Tactics: what firing a premium round costs (its price in gems, valued). */
   ammoCost?: number;
+  /** Economy: the round bought this turn to fire this shot. */
+  buy?: ShopId;
 }
 
 export interface TurnPlan {
@@ -232,6 +255,15 @@ export interface TurnPlan {
   directBest?: number | null;
   /** Tactics: true if it thought tactically and that changed the shot from the best direct attack on what it does now. */
   changed?: boolean;
+  /**
+   * Economy: build this instead of firing (after `buys`, which then holds it
+   * if it had to be bought). `action` is then the shot it decided against.
+   */
+  build?: { item: FortId; x: number; score: number; prevented: number };
+  /** Economy: what a gem was worth to it this turn, in points of damage. */
+  gemWorth?: number;
+  /** Economy: how building was weighed this turn, or why it wasn't (for reports). */
+  buildCheck?: string;
 }
 
 /** Stops a plan early (keeping the best so far); only the sliced runner's time guard sets it. */
@@ -383,7 +415,9 @@ function* playOutWorld(obs: Observation, weapon: Weapon, aim: Aim, wind: number)
       if (e.cause === "fall") fall += e.amount;
     } else taken += e.amount;
   }
-  return { outcome: { dealt, taken, fall, kill: w.tanks[enemy].health <= 0, suicide: w.tanks[obs.me].health <= 0 }, world: w };
+  // The visible gems the shot would take, as the match itself settles them (crumbled ground loses its gems).
+  const mined = obs.rules.gems && w.gems.length ? settleGems(w.gems, w.terrain, obs.me, sim.crumbled).value : 0;
+  return { outcome: { dealt, taken, fall, kill: w.tanks[enemy].health <= 0, suicide: w.tanks[obs.me].health <= 0, mined }, world: w };
 }
 
 /** A plain shot at the enemy that needs no search: always legal (the first basic weapon is always held). */
@@ -528,10 +562,91 @@ function withWorld(obs: Observation, world: World, me = obs.me): Observation {
   return { ...obs, me, terrain: world.terrain, tanks: world.tanks, gems: world.gems };
 }
 
-/** What firing this weapon costs beyond the turn: a premium round's worth. */
-function ammoCost(obs: Observation, weapon: Weapon): number {
+/**
+ * What firing a premium round costs beyond the turn: what keeping it is
+ * worth. 6b's AMMO_VALUE_PER_GEM a gem of its price; with the economy, that
+ * shrinks as the match runs out (a round still held at the end is worth
+ * nothing, so the last few turns fire what's left). Buying a round to fire
+ * at once is charged the same, so a purchase has to pay for itself clearly.
+ */
+function ammoCost(obs: Observation, weapon: Weapon, prof: Profile): number {
   const ammo = obs.rules.armory?.find((a) => a.id === weapon.id);
-  return ammo ? AMMO_VALUE_PER_GEM * ammo.price : 0;
+  if (!ammo) return 0;
+  return AMMO_VALUE_PER_GEM * ammo.price * (prof.economy ? timeLeft(obs) : 1);
+}
+
+/* ---------- Phase 6d: the economy ---------- */
+
+/** Own turns left from which gems and held rounds start to lose their worth. */
+export const GEM_HORIZON = 8;
+
+/** 1 with plenty of the match left, falling to 0 on its own last turn (nothing bought then can be used). */
+export function timeLeft(obs: Observation): number {
+  if (obs.turnsLeft === null) return 1;
+  const mine = Math.ceil(obs.turnsLeft / 2) - 1;
+  return Math.max(0, Math.min(1, mine / GEM_HORIZON));
+}
+
+/**
+ * What one gem in hand is worth, in points of damage (the scale every
+ * option is scored on). Gems don't buy damage: the Heavy Mortar's blast is
+ * smaller than the Mortar's (it digs), and the Breacher's smaller still
+ * (it cuts). They buy answers to particular positions (a round that cuts
+ * cover, a structure to hide behind), which often never come up. So a gem
+ * is worth little, GEM_POINTS: a 3-gem vein node about 4-5 damage. A first
+ * try at 3 points a gem had it trading real damage for gems it then
+ * rarely needed (measured on the tactical positions: same weapons as 6b,
+ * a tenth less damage over two turns). It's worth less late in the match,
+ * and half once it holds more than it has any use for.
+ */
+export const GEM_POINTS = 1.5;
+/** Gems held from which more are worth half as much (a bunker and two premium rounds). */
+export const RICH = 16;
+
+export function gemWorth(obs: Observation): number {
+  if (!obs.rules.shop) return 0;
+  return GEM_POINTS * timeLeft(obs) * (obs.purse[obs.me] >= RICH ? 0.5 : 1);
+}
+
+/** Damage the enemy's best reply must be able to do before building is worth a look. */
+export const BUILD_GATE = 15;
+/** Turns a structure is reckoned to keep off the damage it prevents (the enemy can dig through it, or round it). */
+export const BUILD_TURNS = 1.5;
+/** Gems within this many cells of each other are one deposit to aim at. */
+const DEPOSIT = 14;
+
+/** The best few visible deposits to aim at: the richest gem of each, with the deposit's whole value. */
+export function gemTargets(obs: Observation, n: number): { point: { x: number; y: number }; value: number }[] {
+  const gems = [...obs.gems].sort((a, b) => b.value - a.value || a.x - b.x);
+  const out: { point: { x: number; y: number }; value: number }[] = [];
+  for (const g of gems) {
+    if (out.some((o) => Math.hypot(o.point.x - g.x, o.point.y - g.y) < DEPOSIT)) continue;
+    const value = gems.filter((h) => Math.hypot(h.x - g.x, h.y - g.y) < DEPOSIT).reduce((s, h) => s + h.value, 0);
+    out.push({ point: { x: g.x, y: g.y }, value });
+  }
+  return out.sort((a, b) => b.value - a.value).slice(0, n);
+}
+
+/** Premium rounds it could buy and fire this turn: damaging, affordable, not already held, under the holding limit. */
+function roundsToBuy(obs: Observation): { id: AmmoId; weapon: Weapon; price: number }[] {
+  const me = obs.me;
+  // Holding a damaging round already, it fires that before buying another (measured: a Heavy Mortar bought on top of
+  // held Breachers lost damage over two turns on the sealed-shell position).
+  if ((obs.rules.armory ?? []).some((a) => !a.weapon.mound && (obs.ammo[me][a.id] ?? 0) > 0)) return [];
+  return (obs.rules.armory ?? [])
+    .filter((a) => !a.weapon.mound && (obs.ammo[me][a.id] ?? 0) === 0 && a.hold > 0 && obs.purse[me] >= a.price)
+    .map((a) => ({ id: a.id, weapon: a.weapon, price: a.price }));
+}
+
+/** Fortifications it could build this turn, dearest first: held, or affordable to buy now. */
+function fortsToBuild(obs: Observation, n: number): { id: FortId; price: number; held: boolean }[] {
+  const me = obs.me;
+  return (obs.rules.shop ?? [])
+    .map((f) => ({ id: f.id, price: f.price, held: obs.stock[me][f.id] > 0, hold: f.hold }))
+    .filter((f) => f.held || (obs.purse[me] >= f.price && obs.stock[me][f.id] < f.hold))
+    .sort((a, b) => b.price - a.price)
+    .slice(0, n)
+    .map(({ id, price, held }) => ({ id, price, held }));
 }
 
 /** Whether the enemy could patch an opening next turn: it holds a Dirt Bomb or a structure, or has gems to buy one. */
@@ -585,6 +700,8 @@ interface Option {
   weapon: Weapon;
   target: Target;
   sol: Solution;
+  /** Economy: a round bought this turn to fire it. */
+  buy?: AmmoId;
 }
 
 /** Phase 6b: the direct attack, and tactics when the position calls for them. See the header comment. */
@@ -624,15 +741,22 @@ function* planTacticalSteps(obs: Observation, prof: Profile, seed: number, ctl: 
   // Playing a shot out and scoring it on what it can expect now: the damage its hand can count on, its chance of a kill, a premium round's worth.
   const candidates: Candidate[] = [];
   const worlds = new Map<Candidate, World>();
-  function* evaluate({ weapon, target, sol }: Option): Generator<void, void> {
+  // What a gem is worth this turn (nothing to a planner without the economy).
+  const worth = prof.economy ? gemWorth(obs) : 0;
+  function* evaluate({ weapon, target, sol, buy }: Option): Generator<void, void> {
     const { outcome, world } = yield* playOutWorld(obs, weapon, sol.aim, wind);
     shots += 1;
     const rel = outcome.dealt > 0 ? reliability(obs, prof, weapon, sol.aim, wind, rng, { cap: enemyHealth, cover: covered }) : { value: 1, tries: 0, killChance: 1 };
     tries += rel.tries;
     yield;
     const killChance = outcome.kill ? rel.killChance : 0;
-    const cost = ammoCost(obs, weapon);
-    const immediate = rel.value * outcome.dealt + killChance * (KILL_VALUE + KILL_NOW) - 1.6 * outcome.taken - (outcome.suicide ? 250 : 0) - cost - 0.02 * Math.min(sol.cost, 500);
+    const cost = ammoCost(obs, weapon, prof);
+    // Gems count only for a shot aimed at them (a mining shot, which then competes with the attacks on what it does now).
+    // Counting the gems an attack happens to take as well cost damage: it tipped the choice between near-equal attacks
+    // towards the gem-taking one (measured, L5, 24 seeds a position: the thin crust 559 -> 476 net over two turns, the
+    // sealed shells 527 -> 473), giving up attack for gems, which is what it shouldn't do.
+    const gems = target.kind === "mine" ? worth * (outcome.mined ?? 0) : 0;
+    const immediate = rel.value * outcome.dealt + killChance * (KILL_VALUE + KILL_NOW) - 1.6 * outcome.taken - (outcome.suicide ? 250 : 0) - cost + gems - 0.02 * Math.min(sol.cost, 500);
     const progress = before - protection(world.terrain, obs.rules, world.tanks[enemyId], side);
     const c: Candidate = {
       weapon: weapon.id,
@@ -649,6 +773,7 @@ function* planTacticalSteps(obs: Observation, prof: Profile, seed: number, ctl: 
       reply: null,
       target: target.label,
       kind: target.kind,
+      ...(buy ? { buy } : {}),
     };
     candidates.push(c);
     worlds.set(c, world);
@@ -708,6 +833,46 @@ function* planTacticalSteps(obs: Observation, prof: Profile, seed: number, ctl: 
     for (; next < strikeOrder.length; next++) candidates.push(unplayed(strikeOrder[next]));
   }
 
+  // 3b. The economy: shots at visible gems, and premium rounds it could buy to fire now. Each is just another shot, scored
+  // like the rest (a mining shot by the gems it takes at what they're worth now, a bought round less its price); neither
+  // is looked at unless it could possibly beat the best direct attack.
+  const economic: Candidate[] = [];
+  const bestNow = directBest ?? -Infinity;
+  if (prof.economy && !ctl.stop) {
+    const before = candidates.length;
+    if (prof.mineTargets > 0 && prof.targetTries > 0 && worth > 0 && obs.rules.gems) {
+      for (const g of gemTargets(obs, prof.mineTargets)) {
+        // At best it takes the whole deposit and does no damage: not worth a look if that can't beat the attack.
+        if (worth * g.value <= bestNow + TACTIC_MARGIN) continue;
+        if (ctl.stop) break;
+        const target: Target = { kind: "mine", label: "mine", objective: pointObjective(obs.me, g.point), point: g.point };
+        for (const w of probeWeapons(obs)) {
+          const r = yield* solveSteps({ terrain: obs.terrain, tanks: obs.tanks, shooter: obs.me, weapon: w, wind, objective: target.objective, budget: prof.targetTries, grid, arcs: 1, cache: caches.get(w.id) });
+          tries += r.tries;
+          // Deposits lie under the surface, so the nearest a shell can come down is the ground above: anything within its
+          // crater is played out, and what it actually takes is what counts (a 6-pixel gate here rejected every buried gem).
+          const sol = r.solutions[0];
+          if (sol && sol.cost <= w.crater) yield* evaluate({ weapon: w, target, sol });
+        }
+      }
+    }
+    // A round worth buying has a purpose this turn: cover a basic shell can't get through, or a kill no basic shot makes.
+    // Not a hollow or a weak attack alone: a basic shell breaks a thin crust as well (measured, L5, the thin crust over a
+    // hollow, 6 seeds: buying there cost 37 net over two turns against not buying).
+    const killsNow = direct.some((c) => c.outcome!.kill);
+    if (prof.buyAmmo && prof.tries > 0 && worth > 0) {
+      for (const a of roundsToBuy(obs)) {
+        const most = Math.max(a.weapon.directDamage, a.weapon.damage, a.weapon.split ? a.weapon.split.fragment.damage * a.weapon.split.count : 0);
+        const purpose = reasons.includes("cover") || (!killsNow && enemyHealth <= most);
+        if (!purpose || ctl.stop) continue;
+        const r = yield* solveSteps({ terrain: obs.terrain, tanks: obs.tanks, shooter: obs.me, weapon: a.weapon, wind, objective: strikeTarget.objective, budget: Math.round(prof.tries * 0.6), arcs: Math.min(2, prof.arcs) });
+        tries += r.tries;
+        for (const sol of r.solutions.slice(0, 2)) if (sol.cost < 3000) yield* evaluate({ weapon: a.weapon, target: strikeTarget, sol, buy: a.id });
+      }
+    }
+    economic.push(...candidates.slice(before));
+  }
+
   // 4. A turn further for the best few: its own next shot, and (stronger levels) the enemy's reply first.
   const scored = candidates.filter((c) => c.score !== null).sort((a, b) => b.score! - a.score!);
   if (tactical && prof.followUps > 0 && scored.length > 0 && !ctl.stop) {
@@ -719,6 +884,11 @@ function* planTacticalSteps(obs: Observation, prof: Profile, seed: number, ctl: 
     if (setup && pick.length >= 2) {
       const slot = pick.length - 1 - (pick[pick.length - 1] === bestStrike ? 1 : 0);
       if (pick[slot] !== bestStrike) pick[slot] = setup;
+    }
+    // The best mining shot and the best bought round are thought through too (on top), so they compete on equal terms.
+    for (const kind of ["mine", "buy"] as const) {
+      const e = scored.find((c) => economic.includes(c) && (kind === "buy" ? c.buy !== undefined : c.kind === "mine"));
+      if (e && !pick.includes(e)) pick.push(e);
     }
     const patch = enemyCanPatch(obs) ? PATCH_RISK : 1;
     // The enemy's best reply as things stand, to compare against.
@@ -764,11 +934,78 @@ function* planTacticalSteps(obs: Observation, prof: Profile, seed: number, ctl: 
   // another weapon or arc chosen for its next turn as much as a shot at the cover, has to be clearly better: the look
   // ahead is a guess, and a guess that came out lucky shouldn't overrule a shot that works.
   const standard = candidates.filter((c) => c.kind === "strike" && c.immediate !== undefined).sort((a, b) => b.immediate! - a.immediate!)[0];
-  if (tactical) for (const c of candidates) if (c.score !== null && c !== standard) c.score -= TACTIC_MARGIN;
+  // A bought round faces the same margin (spending can't be undone). A mining shot doesn't: what it takes is measured
+  // like a shot's damage, played out, not guessed (with it, a sealed-off enemy never made it mine at all).
+  for (const c of candidates) if (c.score !== null && c !== standard && (tactical || economic.includes(c)) && c.kind !== "mine") c.score -= TACTIC_MARGIN;
 
   candidates.sort((a, b) => (b.score ?? -Infinity) - (a.score ?? -Infinity));
   const final = candidates.filter((c) => c.score !== null);
-  const extra = { tactical, reasons, directBest, changed: false };
+  const extra: Pick<TurnPlan, "tactical" | "reasons" | "directBest" | "changed" | "gemWorth" | "buildCheck"> = { tactical, reasons, directBest, changed: false, gemWorth: worth };
+
+  // 4b. Building instead of firing (Phase 6d). Only worth a look when it stands in the open, can't finish the enemy this
+  // turn, and has (or can buy) something to build. What a structure is worth is the damage it keeps off: the enemy's best
+  // reply now against its best reply with it built (a lethal reply counts its kill too), over a turn or two, less what the
+  // structure costs in gems. It has to beat the best attack by the margin, since it gives that attack up.
+  let building: TurnPlan["build"] | undefined;
+  let buildCheck = "";
+  const mySide = enemySide(obs.tanks, obs.me);
+  const killNow = final.some((c) => c.outcome?.kill && (c.killChance ?? 0) >= 0.5);
+  const myCover = protection(obs.terrain, obs.rules, obs.tanks[obs.me], mySide);
+  if (prof.buildOptions === 0 || worth <= 0) buildCheck = "off";
+  else if (killNow) buildCheck = "can kill now";
+  else if (myCover >= COVER_GATE) buildCheck = `covered ${Math.round(myCover)}`;
+  if (!buildCheck && !ctl.stop) {
+    const forts = fortsToBuild(obs, prof.buildOptions);
+    if (!forts.length) buildCheck = "nothing to build";
+    else {
+      const replyNow = yield* probeBest(withWorld(obs, worldOf(obs), enemyId), obs.wind, prof.probeTries * 2, null);
+      tries += replyNow.tries;
+      shots += replyNow.shots;
+      buildCheck = `reply ${replyNow.value}`;
+      if (replyNow.value >= BUILD_GATE) {
+        for (const f of forts) {
+          if (ctl.stop) break;
+          const x = defaultSpot(obs.tanks, obs.me, f.id);
+          const plan = planBuild(obs.terrain, obs.tanks, obs.me, f.id, x);
+          if (!plan.ok) {
+            buildCheck += `; ${f.id} refused`;
+            continue;
+          }
+          const world = worldOf(obs);
+          applyBuild(world.terrain, plan);
+          const r = yield* probeBest(withWorld(obs, world, enemyId), obs.wind, prof.probeTries, replyNow.aims);
+          tries += r.tries;
+          shots += r.shots;
+          const prevented = replyNow.value - r.value;
+          const score = BUILD_TURNS * prevented - worth * f.price;
+          buildCheck += `; ${f.id} -> ${r.value} (${Math.round(score)})`;
+          if (!building || score > building.score) building = { item: f.id, x, score, prevented };
+        }
+      }
+    }
+  }
+  const bestShot = final.length ? final[0].score! : -Infinity;
+  if (building) buildCheck += `; best shot ${Math.round(bestShot)}`;
+  extra.buildCheck = buildCheck;
+  if (building && building.score > bestShot + TACTIC_MARGIN) {
+    const fallbackShot = final[0] ?? null;
+    const aim = fallbackShot ? fallbackShot.aim : fallbackAim(obs);
+    return {
+      buys: obs.stock[obs.me][building.item] > 0 ? [] : [building.item],
+      action: { kind: "shot", weapon: fallbackShot ? fallbackShot.weapon : obs.rules.arsenal[0].id, aim },
+      intended: aim,
+      fallback: false,
+      expected: null,
+      wind,
+      tries,
+      shots,
+      candidates,
+      target: "build",
+      ...extra,
+      build: building,
+    };
+  }
+
   if (final.length === 0) {
     const first = obs.rules.arsenal[0].id;
     const near = candidates.find((c) => c.weapon === first && c.kind === "strike");
@@ -796,7 +1033,7 @@ function* planTacticalSteps(obs: Observation, prof: Profile, seed: number, ctl: 
   // Whether thinking further changed the shot: it isn't the one the direct attack's best guess (best now) would be.
   extra.changed = tactical && chosen !== standard;
   return {
-    buys: [],
+    buys: chosen.buy ? [chosen.buy] : [],
     action: { kind: "shot", weapon: chosen.weapon, aim: fired },
     intended: chosen.aim,
     fallback: false,

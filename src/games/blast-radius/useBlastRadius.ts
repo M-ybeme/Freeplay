@@ -315,6 +315,8 @@ export function useBlastRadius() {
       if (live.kind === "build") {
         finishBuild(match);
         writeJSON(MATCH_KEY, saveOf(match));
+        // A build can be the turn the time runs out on.
+        if (match.winner !== null && match.opponent) finished.current = match;
         setMessage(`${NAMES[live.shooter]} builds ${article(fortIn(match.rules, live.item!)!.name)}.`);
         setPhase("pause");
         bump();
@@ -408,6 +410,16 @@ export function useBlastRadius() {
         bump();
         await wait(step);
         if (gone) return;
+      }
+      // Building instead of firing: placed through the same steps as a person's build.
+      if (plan.build) {
+        const s = buildFort(match, plan.build.item, plan.build.x);
+        if (s) {
+          sim.current = { sim: s, kind: "build", shooter: p, item: plan.build.item };
+          setPhase("shot");
+          bump();
+          return;
+        }
       }
       chooseWeapon(match, plan.action.weapon);
       setAimState(clampAim(plan.action.aim));

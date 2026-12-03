@@ -1,6 +1,6 @@
 import { planTurn, profile, profile6a, simpleDeployment, type Level, type Profile, type TurnPlan } from "./ai";
 import type { DeployOrders } from "./deploy";
-import { buy, buyProblem, commitDeployment, deployer, finishTurn, fire, newMatch, weaponProblem, type Match, type MatchSetup, type PresetChoice } from "./logic";
+import { build, buy, buyProblem, commitDeployment, deployer, finishBuild, finishTurn, fire, newMatch, weaponProblem, type Match, type MatchSetup, type PresetChoice } from "./logic";
 import { observe, type Observation } from "./observe";
 import { deriveSeed } from "./rng";
 import { CURRENT_RULES, type Rules } from "./rules";
@@ -36,6 +36,8 @@ export function aiBot6a(level: Level, override: Partial<Profile> = {}): Bot {
 
 export interface Executed {
   sim: ShotSim;
+  /** Set when the turn was a build (the sim is its settling): finish it with finishBuild, not finishTurn. */
+  built?: string;
   /** Moves the match refused (none, for a planner working from the true public view). */
   refused: string[];
 }
@@ -48,9 +50,20 @@ export function executePlan(match: Match, plan: TurnPlan): Executed {
     if (why) refused.push(`buy ${item}: ${why}`);
     else buy(match, item);
   }
+  if (plan.build) {
+    const sim = build(match, plan.build.item, plan.build.x);
+    if (sim) return { sim, refused, built: plan.build.item };
+    refused.push(`build ${plan.build.item}: it couldn't be built there`);
+  }
   const why = weaponProblem(match, plan.action.weapon);
   if (why) refused.push(`weapon ${plan.action.weapon}: ${why}`);
   return { sim: fire(match, plan.action.aim, why ? match.rules.arsenal[0].id : plan.action.weapon), refused };
+}
+
+/** Ends the turn an executed plan started, once its sim has run. */
+export function finishPlan(match: Match, done: Executed): void {
+  if (done.built) finishBuild(match);
+  else finishTurn(match, done.sim);
 }
 
 export interface TurnRecord {
@@ -115,10 +128,11 @@ export function playMatch(opts: MatchOptions): MatchResult {
     const ms = performance.now() - t0;
     const turnNumber = match.turnNumber;
     const wind = match.wind;
-    const { sim, refused } = executePlan(match, plan);
+    const done = executePlan(match, plan);
+    const { sim, refused } = done;
     runShot(sim);
     const dmg = damageTaken(sim);
-    finishTurn(match, sim);
+    finishPlan(match, done);
     turns.push({ player: p, turnNumber, wind, plan, dealt: dmg[p === 0 ? 1 : 0], taken: dmg[p], refused, ms });
   }
   return { match, turns, capped: match.winner === null, deployRefusals };

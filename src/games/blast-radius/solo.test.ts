@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PlanAborted, planTurn, planTurnSliced, profile, simpleDeployment } from "./ai";
-import { executePlan } from "./aiMatch";
-import { commitDeployment, deployer, finishTurn, isSavedMatch, newMatch, restore, saveOf, type Match } from "./logic";
+import { executePlan, finishPlan } from "./aiMatch";
+import { commitDeployment, deployer, isSavedMatch, newMatch, restore, saveOf, type Match } from "./logic";
 import { observe } from "./observe";
 import { deriveSeed } from "./rng";
 import { runShot } from "./shot";
@@ -20,9 +20,9 @@ function soloMatch(turns: number): Match {
   while (m.deploy) commitDeployment(m, simpleDeployment(observe(m, deployer(m)!)));
   for (let i = 0; i < turns && m.winner === null; i++) {
     const plan = planTurn(observe(m, m.turn), profile(3), deriveSeed(m.seed, 9000 + m.turnNumber));
-    const { sim } = executePlan(m, plan);
-    runShot(sim);
-    finishTurn(m, sim);
+    const done = executePlan(m, plan);
+    runShot(done.sim);
+    finishPlan(m, done);
   }
   return m;
 }
